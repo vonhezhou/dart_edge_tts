@@ -11,29 +11,19 @@ and the Flutter guide for
 [developing packages and plugins](https://flutter.dev/to/develop-packages). 
 -->
 
-TODO: Put a short description of the package here that helps potential users
-know whether this package might be useful for them.
+A Dart port of [edge-tts](https://github.com/rany2/edge-tts) that allows you to use Microsoft Edge's online text-to-speech service from your Dart/Flutter applications.
+
+**This package is for non-commercial use only.** It uses Microsoft's TTS service that was designed to provide the "Read Aloud" functionality for Microsoft Edge browser. Using this service in commercial applications may violate Microsoft's terms of service. Please consider this restriction before using this package in any commercial project
 
 ## Features
 
-TODO: List what your package can do. Maybe include images, gifs, or videos.
-
-## Getting started
-
-TODO: List prerequisites and provide or point to information on how to
-start using the package.
+- Text-to-speech using Microsoft Edge's TTS engine.
 
 ## Usage
 
 TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder. 
+to `/example` folder.
 
 ```dart
 const like = 'sample';
 ```
-
-## Additional information
-
-TODO: Tell users more about the package: where to find more information, how to 
-contribute to the package, how to file issues, what response they can expect 
-from the package authors, and more.

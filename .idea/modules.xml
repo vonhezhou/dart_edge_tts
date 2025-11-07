@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+<module fileurl="file://$PROJECT_DIR$/packages/dart_edge_tts/melos_dart_edge_tts.iml" filepath="$PROJECT_DIR$/packages/dart_edge_tts/melos_dart_edge_tts.iml"/>
+<module fileurl="file://$PROJECT_DIR$/apps/dart_example/melos_dart_edge_tts_example.iml" filepath="$PROJECT_DIR$/apps/dart_example/melos_dart_edge_tts_example.iml"/>
+<module fileurl="file://$PROJECT_DIR$/packages/flutter_edge_tts/melos_flutter_edge_tts.iml" filepath="$PROJECT_DIR$/packages/flutter_edge_tts/melos_flutter_edge_tts.iml"/>
+<module fileurl="file://$PROJECT_DIR$/apps/flutter_example/melos_flutter_example.iml" filepath="$PROJECT_DIR$/apps/flutter_example/melos_flutter_example.iml"/>
+<module fileurl="file://$PROJECT_DIR$/melos_edge_tts_workspace.iml" filepath="$PROJECT_DIR$/melos_edge_tts_workspace.iml"/>
+    </modules>
+  </component>
+</project>
