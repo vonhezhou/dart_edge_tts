@@ -43,59 +43,78 @@ class Voice with _$Voice {
   @override
   final String shortName;
 
-  @JsonKey(name: "DisplayName")
-  @override
-  final String displayName;
-
-  @JsonKey(name: "LocalName")
-  @override
-  final String localName;
-
-  @JsonKey(name: "LocaleName")
-  @override
-  final String localeName;
-
   @JsonKey(name: "Locale")
   @override
   final String locale;
+
+  String get language => locale.split('-').first;
 
   @JsonKey(name: "Gender")
   @override
   final String gender;
 
-  @JsonKey(name: "WordsPerMinute", defaultValue: "140")
-  @override
-  final String wordsPerMinute;
-
   @JsonKey(name: "Status")
   @override
   final String status;
-
-  @JsonKey(name: "SampleRateHertz")
-  @override
-  final String sampleRateHertz;
-
-  @JsonKey(name: "VoiceType")
-  @override
-  final String voiceType;
 
   @JsonKey(name: "VoiceTag")
   @override
   final VoiceTag? voiceTag;
 
-  String get language => locale.split('-').first;
+  /// returned in v1 api only
+  @JsonKey(name: "SampleRateHertz", defaultValue: "")
+  @override
+  final String sampleRateHertz;
+
+  /// returned in v1 api only
+  @JsonKey(name: "SuggestedCodec", defaultValue: "")
+  @override
+  final String suggestedCodec;
+
+  /// returned in v1 api only
+  @JsonKey(name: "FriendlyName", defaultValue: "")
+  @override
+  final String friendlyName;
+
+  /// requturned in v2 api
+  @JsonKey(name: "DisplayName", defaultValue: "")
+  @override
+  final String displayName;
+
+  /// requturned in v2 api
+  @JsonKey(name: "LocalName", defaultValue: "")
+  @override
+  final String localName;
+
+  /// requturned in v2 api
+  @JsonKey(name: "LocaleName", defaultValue: "")
+  @override
+  final String localeName;
+
+  /// returned in v2 api only
+  @JsonKey(name: "VoiceType", defaultValue: "")
+  @override
+  final String voiceType;
+
+  /// returned in v2 api
+  @JsonKey(name: "WordsPerMinute", defaultValue: "")
+  @override
+  final String wordsPerMinute;
+
   Voice({
     required this.name,
     required this.shortName,
-    required this.displayName,
-    required this.localName,
-    required this.localeName,
     required this.locale,
     required this.gender,
-    required this.wordsPerMinute,
     required this.status,
-    required this.sampleRateHertz,
-    required this.voiceType,
+    this.displayName = "",
+    this.localName = "",
+    this.localeName = "",
+    this.wordsPerMinute = "",
+    this.sampleRateHertz = "",
+    this.voiceType = "",
+    this.suggestedCodec = "",
+    this.friendlyName = "",
     this.voiceTag,
   });
 

@@ -58,7 +58,7 @@ Future<void> tryGenMp3(EdgeTts client) async {
   Voice? voice;
   final voices = await client.getVoices();
   for (var ii in voices) {
-    if (ii.shortName == "zh-CN-XiaochenMultilingualNeural") {
+    if (ii.shortName.toLowerCase().contains("multilingualneural")) {
       voice = ii;
       break;
     }

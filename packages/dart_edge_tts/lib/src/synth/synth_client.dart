@@ -25,14 +25,14 @@ class SynthClient with SynthApi {
     }
 
     final url =
-        '${Constants.wssUrl}&ConnectionId=${uuidV4Str()}&Sec-MS-GEC=${ClockSkewManager.generateSecMsGec()}&Sec-MS-GEC-Version=${Constants.secMsGecVersion}';
+        '${Constants.wssUrl()}&ConnectionId=${uuidV4Str()}&Sec-MS-GEC=${ClockSkewManager.generateSecMsGec()}&Sec-MS-GEC-Version=${Constants.secMsGecVersion}';
 
     _logger.info('Connecting to WebSocket: ${url.split('?')[0]}...');
 
     try {
       _socket = await WebSocket.connect(
         url,
-        headers: Constants.wssHeaders,
+        headers: headersWithMuid(Constants.wssHeaders),
       ).timeout(connectTimeout);
 
       _isConnected = true;

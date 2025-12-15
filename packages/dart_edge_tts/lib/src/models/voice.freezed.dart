@@ -203,7 +203,7 @@ case _:
 /// @nodoc
 mixin _$Voice {
 
- String get name; String get shortName; String get displayName; String get localName; String get localeName; String get locale; String get gender; String get wordsPerMinute; String get status; String get sampleRateHertz; String get voiceType; VoiceTag? get voiceTag;
+ String get name; String get shortName; String get locale; String get gender; String get status; VoiceTag? get voiceTag; String get sampleRateHertz; String get suggestedCodec; String get friendlyName; String get displayName; String get localName; String get localeName; String get voiceType; String get wordsPerMinute;
 /// Create a copy of Voice
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -214,16 +214,16 @@ $VoiceCopyWith<Voice> get copyWith => _$VoiceCopyWithImpl<Voice>(this as Voice, 
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Voice&&(identical(other.name, name) || other.name == name)&&(identical(other.shortName, shortName) || other.shortName == shortName)&&(identical(other.displayName, displayName) || other.displayName == displayName)&&(identical(other.localName, localName) || other.localName == localName)&&(identical(other.localeName, localeName) || other.localeName == localeName)&&(identical(other.locale, locale) || other.locale == locale)&&(identical(other.gender, gender) || other.gender == gender)&&(identical(other.wordsPerMinute, wordsPerMinute) || other.wordsPerMinute == wordsPerMinute)&&(identical(other.status, status) || other.status == status)&&(identical(other.sampleRateHertz, sampleRateHertz) || other.sampleRateHertz == sampleRateHertz)&&(identical(other.voiceType, voiceType) || other.voiceType == voiceType)&&(identical(other.voiceTag, voiceTag) || other.voiceTag == voiceTag));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Voice&&(identical(other.name, name) || other.name == name)&&(identical(other.shortName, shortName) || other.shortName == shortName)&&(identical(other.locale, locale) || other.locale == locale)&&(identical(other.gender, gender) || other.gender == gender)&&(identical(other.status, status) || other.status == status)&&(identical(other.voiceTag, voiceTag) || other.voiceTag == voiceTag)&&(identical(other.sampleRateHertz, sampleRateHertz) || other.sampleRateHertz == sampleRateHertz)&&(identical(other.suggestedCodec, suggestedCodec) || other.suggestedCodec == suggestedCodec)&&(identical(other.friendlyName, friendlyName) || other.friendlyName == friendlyName)&&(identical(other.displayName, displayName) || other.displayName == displayName)&&(identical(other.localName, localName) || other.localName == localName)&&(identical(other.localeName, localeName) || other.localeName == localeName)&&(identical(other.voiceType, voiceType) || other.voiceType == voiceType)&&(identical(other.wordsPerMinute, wordsPerMinute) || other.wordsPerMinute == wordsPerMinute));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,name,shortName,displayName,localName,localeName,locale,gender,wordsPerMinute,status,sampleRateHertz,voiceType,voiceTag);
+int get hashCode => Object.hash(runtimeType,name,shortName,locale,gender,status,voiceTag,sampleRateHertz,suggestedCodec,friendlyName,displayName,localName,localeName,voiceType,wordsPerMinute);
 
 @override
 String toString() {
-  return 'Voice(name: $name, shortName: $shortName, displayName: $displayName, localName: $localName, localeName: $localeName, locale: $locale, gender: $gender, wordsPerMinute: $wordsPerMinute, status: $status, sampleRateHertz: $sampleRateHertz, voiceType: $voiceType, voiceTag: $voiceTag)';
+  return 'Voice(name: $name, shortName: $shortName, locale: $locale, gender: $gender, status: $status, voiceTag: $voiceTag, sampleRateHertz: $sampleRateHertz, suggestedCodec: $suggestedCodec, friendlyName: $friendlyName, displayName: $displayName, localName: $localName, localeName: $localeName, voiceType: $voiceType, wordsPerMinute: $wordsPerMinute)';
 }
 
 
@@ -234,7 +234,7 @@ abstract mixin class $VoiceCopyWith<$Res>  {
   factory $VoiceCopyWith(Voice value, $Res Function(Voice) _then) = _$VoiceCopyWithImpl;
 @useResult
 $Res call({
- String name, String shortName, String displayName, String localName, String localeName, String locale, String gender, String wordsPerMinute, String status, String sampleRateHertz, String voiceType, VoiceTag? voiceTag
+ String name, String shortName, String locale, String gender, String status, String displayName, String localName, String localeName, String wordsPerMinute, String sampleRateHertz, String voiceType, String suggestedCodec, String friendlyName, VoiceTag? voiceTag
 });
 
 
@@ -251,19 +251,21 @@ class _$VoiceCopyWithImpl<$Res>
 
 /// Create a copy of Voice
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? shortName = null,Object? displayName = null,Object? localName = null,Object? localeName = null,Object? locale = null,Object? gender = null,Object? wordsPerMinute = null,Object? status = null,Object? sampleRateHertz = null,Object? voiceType = null,Object? voiceTag = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? shortName = null,Object? locale = null,Object? gender = null,Object? status = null,Object? displayName = null,Object? localName = null,Object? localeName = null,Object? wordsPerMinute = null,Object? sampleRateHertz = null,Object? voiceType = null,Object? suggestedCodec = null,Object? friendlyName = null,Object? voiceTag = freezed,}) {
   return _then(Voice(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,shortName: null == shortName ? _self.shortName : shortName // ignore: cast_nullable_to_non_nullable
+as String,locale: null == locale ? _self.locale : locale // ignore: cast_nullable_to_non_nullable
+as String,gender: null == gender ? _self.gender : gender // ignore: cast_nullable_to_non_nullable
+as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as String,displayName: null == displayName ? _self.displayName : displayName // ignore: cast_nullable_to_non_nullable
 as String,localName: null == localName ? _self.localName : localName // ignore: cast_nullable_to_non_nullable
 as String,localeName: null == localeName ? _self.localeName : localeName // ignore: cast_nullable_to_non_nullable
-as String,locale: null == locale ? _self.locale : locale // ignore: cast_nullable_to_non_nullable
-as String,gender: null == gender ? _self.gender : gender // ignore: cast_nullable_to_non_nullable
 as String,wordsPerMinute: null == wordsPerMinute ? _self.wordsPerMinute : wordsPerMinute // ignore: cast_nullable_to_non_nullable
-as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as String,sampleRateHertz: null == sampleRateHertz ? _self.sampleRateHertz : sampleRateHertz // ignore: cast_nullable_to_non_nullable
 as String,voiceType: null == voiceType ? _self.voiceType : voiceType // ignore: cast_nullable_to_non_nullable
+as String,suggestedCodec: null == suggestedCodec ? _self.suggestedCodec : suggestedCodec // ignore: cast_nullable_to_non_nullable
+as String,friendlyName: null == friendlyName ? _self.friendlyName : friendlyName // ignore: cast_nullable_to_non_nullable
 as String,voiceTag: freezed == voiceTag ? _self.voiceTag : voiceTag // ignore: cast_nullable_to_non_nullable
 as VoiceTag?,
   ));

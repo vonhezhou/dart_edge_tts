@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dart_edge_tts/exceptions.dart';
 import 'package:dart_edge_tts/src/constants.dart';
 import 'package:dart_edge_tts/src/lrc/lrc_maker.dart';
 import 'package:dart_edge_tts/src/synth/synth_callback.dart';
@@ -46,6 +47,20 @@ class FileSynthCallback implements SynthCallback {
 
   @override
   void onError(Object error, String utteranceId) {
+    if (error is WebsocketCloseException) {
+      _logger.severe(
+        "SocketException: ${error.closeReason}, UtteranceId: $utteranceId",
+      );
+      return;
+    }
+
+    if (error is EdgeTTSException) {
+      _logger.severe(
+        "EdgeTTSException: ${error.message}, UtteranceId: $utteranceId",
+      );
+      return;
+    }
+
     _logger.severe("Error: $error, UtteranceId: $utteranceId");
   }
 

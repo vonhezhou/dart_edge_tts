@@ -4,6 +4,7 @@ import 'package:dart_edge_tts/exceptions.dart';
 import 'package:dart_edge_tts/src/constants.dart';
 import 'package:dart_edge_tts/src/models/voice.dart';
 import 'package:dart_edge_tts/src/utils/clock_skew_manager.dart';
+import 'package:dart_edge_tts/src/utils/utils.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
@@ -32,11 +33,11 @@ class VoiceApi {
   static Future<List<Voice>> _httpFetchVoices() async {
     try {
       final requestUri = Uri.parse(
-        '${Constants.voiceList}&Sec-MS-GEC=${ClockSkewManager.generateSecMsGec()}&Sec-MS-GEC-Version=${Constants.secMsGecVersion}',
+        '${Constants.voiceListUrl()}&Sec-MS-GEC=${ClockSkewManager.generateSecMsGec()}&Sec-MS-GEC-Version=${Constants.secMsGecVersion}',
       );
       final response = await http.get(
         requestUri,
-        headers: Constants.voiceHeaders,
+        headers: headersWithMuid(Constants.voiceHeaders),
       );
 
       if (response.statusCode != 200) {
@@ -51,7 +52,11 @@ class VoiceApi {
       final jsonData = json.decode(response.body) as List<dynamic>;
       final voices = <Voice>[];
       for (final item in jsonData) {
-        voices.add(Voice.fromJson(item as Map<String, dynamic>));
+        try {
+          voices.add(Voice.fromJson(item as Map<String, dynamic>));
+        } on Exception catch (e) {
+          _logger.warning("failed to parse voice: $e");
+        }
       }
 
       return voices;

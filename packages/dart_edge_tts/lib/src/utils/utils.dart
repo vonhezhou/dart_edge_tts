@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:dart_edge_tts/src/constants.dart';
 import 'package:dart_edge_tts/src/synth/synth_callback.dart';
 import 'package:dart_edge_tts/src/utils/chunk_split.dart';
 import 'package:dart_edge_tts/src/utils/xml_escape.dart';
@@ -49,7 +52,7 @@ List<String> splitText(String text) {
 
 /// Generate connection ID
 String uuidV4Str() {
-  return Uuid().v4().replaceAll('-', '');
+  return Uuid().v4();
 }
 
 /// Generate JavaScript-style date string
@@ -82,4 +85,31 @@ TtsBoundaryType? ttsBoundaryTypeFromStr(String str) {
   }
 
   return null;
+}
+
+String _muid(int len) {
+  var r = Random.secure();
+  const kCharsToUse = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890';
+  return List.generate(
+    len,
+    (index) => kCharsToUse[r.nextInt(kCharsToUse.length)],
+  ).join();
+}
+
+/// Returns a copy of the given headers with the MUID header added.
+///
+///  [headers] The original headers.
+///  return The headers with the MUID header added.
+Map<String, String> headersWithMuid(Map<String, String> headers) {
+  if (kUseV2Api) {
+    return headers;
+  }
+
+  final combinedHeaders = <String, String>{};
+  for (final entry in headers.entries) {
+    combinedHeaders[entry.key] = entry.value;
+  }
+
+  combinedHeaders["Cookie"] = "muid=${_muid(16)};";
+  return combinedHeaders;
 }
