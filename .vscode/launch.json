@@ -5,10 +5,10 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "dart-example(Debug)",
+      "name": "example(Debug)",
       "request": "launch",
       "type": "dart",
-      "cwd": "${workspaceFolder}/apps/dart_example",
+      "cwd": "${workspaceFolder}/example",
       "flutterMode": "debug",
       "program": "main.dart"
     }

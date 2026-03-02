@@ -21,8 +21,7 @@ Cinq chiens chassent six chats.
 void main() async {
   Logger.root.level = Level.ALL;
   final logFilePath =
-      Platform.script.resolve("example_out").toFilePath() +
-      "${Platform.pathSeparator}log.txt";
+      "${Platform.script.resolve("example_out").toFilePath()}${Platform.pathSeparator}log.txt";
   await File(logFilePath).create(recursive: true);
   final logFile = File(logFilePath).openWrite();
   Logger.root.onRecord.listen(
@@ -63,7 +62,7 @@ Future<void> tryGenMp3(EdgeTts client) async {
       break;
     }
   }
-  voice ??= await client.getDefaultVoice();
+  voice ??= client.getDefaultVoice();
 
   var wavFilePath = Platform.script.resolve("example_out/test.mp3");
   var lrcFilePath = Platform.script.resolve("example_out/test.lrc");

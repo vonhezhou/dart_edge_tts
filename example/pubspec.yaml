@@ -2,7 +2,6 @@ name: dart_edge_tts_example
 description: A Dart port of edge-tts that allows you to use Microsoft Edge's online text-to-speech service from your Dart/Flutter applications.
 version: 1.0.0
 publish_to: none
-resolution: workspace
 # repository: https://github.com/my_org/my_repo
 
 environment:
@@ -11,4 +10,5 @@ environment:
 # Add regular dependencies here.
 dependencies:
   logging: ^1.3.0
-  dart_edge_tts: ^1.0.0
+  dart_edge_tts:
+    path: ../
