@@ -55,6 +55,28 @@ Future<void> main() async {
 on errors should capture that callback; `synth()` itself reports them through
 the callback rather than throwing them to its caller.
 
+## Project structure
+
+- `lib/src/network/request_auth.dart`: shared authentication and one-time clock
+  skew retry for HTTP requests and WebSocket handshakes.
+- `lib/src/voice/voice_api.dart`: voice metadata requests and decoding.
+  `EdgeTts` owns the cache and merges concurrent refresh requests.
+- `lib/src/synth/synth_connection.dart`: transport boundary;
+  `SynthClient` implements the WebSocket connection and `SynthStream` manages
+  text chunks, retries, cancellation, and callbacks.
+- `lib/src/synth/message_parser.dart`: protocol parsing and metadata timing.
+- `lib/src/utils/gec_v2.dart`: upstream-compatible authentication algorithm.
+
+Existing `EdgeTts`, `SynthRequest`, and callback usage remains supported. A
+caller can optionally supply `EdgeTts(httpClient: client)` to configure or test
+voice-list requests; the caller retains ownership of that client. The original
+`src/vocie/voice_api.dart` path remains as a compatibility export.
+
+Completion and cancellation deliver `onDone` at most once. Failures deliver
+`onError` once and unregister the stream. Transient failures are retried per
+text chunk, but a chunk is never replayed after audio has been delivered.
+`SynthRequest.copyWith` preserves retry settings unless explicitly overridden.
+
 ## Verification
 
 Offline regression tests:

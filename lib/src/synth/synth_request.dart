@@ -63,6 +63,8 @@ class SynthRequest {
     double? volume,
     double? pitch,
     BoundaryType? boundaryType,
+    int? maxRetries,
+    Duration? retryDelay,
   }) {
     if (voice != null &&
         voice.isNotEmpty &&
@@ -80,6 +82,8 @@ class SynthRequest {
       rate: _clampRate(rate ?? this.rate),
       volume: _clampVolume(volume ?? this.volume),
       boundaryType: boundaryType ?? this.boundaryType,
+      maxRetries: maxRetries ?? this.maxRetries,
+      retryDelay: retryDelay ?? this.retryDelay,
     );
   }
 

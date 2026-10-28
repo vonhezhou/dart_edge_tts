@@ -4,8 +4,9 @@ import 'package:dart_edge_tts/src/models/voice.dart';
 import 'package:dart_edge_tts/src/synth/synth_callback.dart';
 import 'package:dart_edge_tts/src/synth/synth_request.dart';
 import 'package:dart_edge_tts/src/synth/synth_stream.dart';
-import 'package:dart_edge_tts/src/vocie/voice_api.dart';
+import 'package:dart_edge_tts/src/voice/voice_api.dart';
 import 'package:logging/logging.dart';
+import 'package:http/http.dart' as http;
 
 final _logger = Logger('EdgeTTS');
 
@@ -15,26 +16,27 @@ class EdgeTts implements SynthStreamDelegate {
   final String? _proxy;
 
   bool _isStarted = false;
+  final http.Client? _httpClient;
+  Future<List<Voice>>? _voiceUpdate;
 
   int _nextRequestId = 0;
 
   var _streams = <int, SynthStream>{};
 
-  EdgeTts({String? proxy}) : _proxy = proxy;
+  /// A supplied HTTP client is owned and closed by the caller.
+  EdgeTts({String? proxy, http.Client? httpClient})
+    : _proxy = proxy,
+      _httpClient = httpClient;
 
   Future<void> init() async {
     if (_isStarted) {
       return;
     }
-    _isStarted = true;
-
     await _updateVoices(refresh: true);
+    _isStarted = true;
   }
 
-  /// Run the TTS stream.
-  ///
-  /// [text] The text to be spoken.
-  /// [queueMode] The queue mode.
+  /// Creates a synthesis stream. Call `synth()` on the returned stream to start.
   SynthStream synthText({
     required SynthRequest request,
     required SynthCallback callback,
@@ -60,22 +62,19 @@ class EdgeTts implements SynthStreamDelegate {
     final allStreamsMap = _streams;
     _streams = <int, SynthStream>{};
 
-    final streamToStop = allStreamsMap.values.map((e) => e.stop()).toList();
-    for (final req in streamToStop) {
-      try {
-        await req;
-      } catch (e) {
-        _logger.warning("dispose: $e");
-      }
-    }
+    await Future.wait(
+      allStreamsMap.values.map((stream) async {
+        try {
+          await stream.stop();
+        } catch (error) {
+          _logger.warning('Failed to stop synthesis stream: $error');
+        }
+      }),
+    );
   }
 
   Future<void> dispose() async {
-    if (!_isStarted) {
-      return;
-    }
     _isStarted = false;
-
     await stopAll();
   }
 
@@ -123,18 +122,19 @@ class EdgeTts implements SynthStreamDelegate {
 
   /// Updates the list of available voices.
   Future<List<Voice>> _updateVoices({bool refresh = false}) async {
-    try {
-      if (voices.isNotEmpty && !refresh) {
-        return voices;
-      }
+    if (_voiceUpdate case final pending?) return pending;
+    if (voices.isNotEmpty && !refresh) return voices;
 
-      final newVoices = await VoiceApi.fetchVoices();
-      voices.clear();
-      voices.addAll(newVoices);
+    final update = VoiceApi.fetchVoices(client: _httpClient);
+    _voiceUpdate = update;
+    try {
+      final newVoices = await update;
+      voices
+        ..clear()
+        ..addAll(newVoices);
       return voices;
-    } catch (e) {
-      _logger.warning("_fetchVoices: $e");
-      rethrow;
+    } finally {
+      _voiceUpdate = null;
     }
   }
 }
