@@ -9,20 +9,18 @@ import 'package:dart_edge_tts/src/synth/synthesis_task.dart';
 import 'package:dart_edge_tts/src/synth/synth_client.dart';
 import 'package:dart_edge_tts/src/synth/synth_connection.dart';
 import 'package:dart_edge_tts/src/voice/voice_api.dart';
+import 'package:dart_edge_tts/src/voice/voice_catalog.dart';
+import 'package:dart_edge_tts/src/session/synthesis_session.dart';
 import 'package:http/http.dart' as http;
 
 class EdgeTts {
-  final List<Voice> _voices = [];
+  final VoiceCatalog _voices;
 
   final SynthConnection Function(TtsUtterance) _connectionFactory;
   final TtsClientOptions options;
   final Set<TtsSession> _sessions = {};
-  final Set<String> _availableVoiceNames = {};
   bool _closed = false;
   Future<void>? _closing;
-
-  final http.Client? _httpClient;
-  Future<List<Voice>>? _voiceUpdate;
 
   /// A supplied HTTP client is owned and closed by the caller.
   EdgeTts({
@@ -39,7 +37,7 @@ class EdgeTts {
     http.Client? httpClient,
     required this.options,
     required SynthConnection Function(TtsUtterance) connectionFactory,
-  }) : _httpClient = httpClient,
+  }) : _voices = VoiceCatalog(() => VoiceApi.fetchVoices(client: httpClient)),
        _connectionFactory = connectionFactory {
     options.validate();
   }
@@ -47,8 +45,9 @@ class EdgeTts {
   /// Returns an immutable snapshot of voices available to this client.
   Future<List<Voice>> listVoices({bool refresh = false}) async {
     _ensureOpen();
-    await _updateVoices(refresh: refresh);
-    return List.unmodifiable(_voices);
+    final voices = await _voices.list(refresh: refresh);
+    _ensureOpen();
+    return voices;
   }
 
   TtsSession createSession({
@@ -59,7 +58,7 @@ class EdgeTts {
   }) {
     _ensureOpen();
     options.validate();
-    if (!_availableVoiceNames.contains(voice.name)) {
+    if (!_voices.contains(voice)) {
       throw ArgumentError(
         'Select a Voice returned by this client.listVoices()',
       );
@@ -157,27 +156,6 @@ class EdgeTts {
 
   void _ensureOpen() {
     if (_closed) throw StateError('EdgeTts is closed');
-  }
-
-  /// Updates the list of available voices.
-  Future<List<Voice>> _updateVoices({bool refresh = false}) async {
-    if (_voiceUpdate case final pending?) return pending;
-    if (_voices.isNotEmpty && !refresh) return _voices;
-
-    final update = VoiceApi.fetchVoices(client: _httpClient);
-    _voiceUpdate = update;
-    try {
-      final newVoices = await update;
-      _availableVoiceNames
-        ..clear()
-        ..addAll(newVoices.map((voice) => voice.name));
-      _voices
-        ..clear()
-        ..addAll(newVoices);
-      return _voices;
-    } finally {
-      _voiceUpdate = null;
-    }
   }
 }
 

@@ -126,7 +126,8 @@ await session.done;
 - Synthesis failures stop the session. Both the stream error and `done` carry
   `TtsSynthesisException` with the failing utterance ID. Handle either API (or
   both); the unused `done` error does not become an uncaught asynchronous error.
-- `done` means audio production stopped, not that playback finished. `close()`
+- `cancel()` and `done` wait for active transport cleanup. `done` means audio
+  production stopped, not that playback finished. `close()`
   cancels all client sessions and permanently closes the client.
 
 Events carry the caller's utterance ID and do not echo the input text. Boundary
@@ -170,10 +171,17 @@ The public entry point exports `EdgeTts`, `Voice`, session models/events,
 All synthesis failures use Future/Stream errors. Voice cache, transport,
 protocol metadata, task execution and subtitle composition are internal.
 
-- `lib/src/session/`: input/output models, queueing, reset policies, boundary
-  ranges and file output.
+- `lib/src/session/tts_session.dart`: public session contract.
+- `lib/src/session/synthesis_session.dart`: scheduling, reset policy and lifecycle.
+- `lib/src/session/utterance_queue.dart`: bounded admission, unique IDs and flush
+  invalidation of waiting producers.
+- `lib/src/session/utterance_events.dart`: per-utterance boundary mapping and
+  filtering of cancelled output.
+- `lib/src/session/tts_file_writer.dart`: incremental file output and cleanup.
 - `lib/src/network/request_auth.dart`: shared authentication and clock-skew retry.
 - `lib/src/voice/voice_api.dart`: voice-list requests and decoding.
+- `lib/src/voice/voice_catalog.dart`: immutable snapshots, stable identity and
+  concurrent refresh coalescing, including empty-list caching.
 - `lib/src/synth/`: connection transport, synthesis lifecycle and protocol parsing.
 - `lib/src/utils/gec_v2.dart`: upstream-compatible authentication algorithm.
 

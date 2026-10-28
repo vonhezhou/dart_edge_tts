@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 
 import 'package:dart_edge_tts/src/subtitles/srt_composer.dart';
 import 'package:dart_edge_tts/src/session/tts_models.dart';
@@ -25,6 +26,11 @@ Future<void> writeTtsFiles(
   try {
     await audio.parent.create(recursive: true);
     sink = audio.openWrite();
+    // File-open errors may surface on done before the first flush awaits them.
+    // Keep that future observed; flush/close still propagate the original error.
+    unawaited(
+      sink.done.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    );
     await for (final event in events) {
       if (event is TtsAudioChunk) {
         sink.add(event.bytes);
@@ -40,8 +46,9 @@ Future<void> writeTtsFiles(
       }
     }
     await sink.flush();
-    await sink.close();
+    final completedSink = sink;
     sink = null;
+    await completedSink.close();
     if (count == 0) {
       throw TtsSynthesisException(
         utterance.id,

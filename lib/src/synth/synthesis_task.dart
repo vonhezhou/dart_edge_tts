@@ -33,9 +33,11 @@ class SynthesisTask {
   Completer<void>? _chunkCompletion;
   int _chunkAudioBytes = 0;
   bool _paused = false;
-  bool _running = false;
   bool _stopped = false;
   bool _finished = false;
+  Future<void>? _runFuture;
+  Future<void>? _stopFuture;
+  Future<void>? _disconnecting;
 
   SynthesisTask({
     required this.utterance,
@@ -60,18 +62,28 @@ class SynthesisTask {
   }
 
   /// Cancel pending work and release its transport.
-  Future<void> stop() async {
-    if (_stopped || _finished) return;
+  Future<void> stop() => _stopFuture ??= _stop();
+
+  Future<void> _stop() async {
+    if (_finished) return;
     _stopped = true;
     _texts.clear();
     _retryDelay.cancel();
     _completeChunk();
     await _disconnect();
+    // A cancelled connect may still be unwinding. Do not report shutdown until
+    // the task's own finally block has also released the transport.
+    try {
+      await _runFuture;
+    } catch (_) {
+      // The run future reports synthesis failures to its original caller.
+    }
   }
 
-  Future<void> run() async {
-    if (_running || _stopped || _finished) return;
-    _running = true;
+  Future<void> run() => _runFuture ??= _run();
+
+  Future<void> _run() async {
+    if (_stopped) return;
     try {
       while (!_stopped && _texts.isNotEmpty) {
         await _synthesizeWithRetry(_texts.first);
@@ -80,10 +92,12 @@ class SynthesisTask {
     } catch (_) {
       if (!_stopped) rethrow;
     } finally {
-      _finished = true;
-      _running = false;
       _texts.clear();
-      await _disconnect();
+      try {
+        await _disconnect();
+      } finally {
+        _finished = true;
+      }
     }
   }
 
@@ -147,11 +161,17 @@ class SynthesisTask {
     _connection.sendSpeechConfig(options.boundaryType);
   }
 
-  Future<void> _disconnect() async {
-    final subscription = _subscription;
-    _subscription = null;
-    await subscription?.cancel();
-    await _connection.disconnect();
+  Future<void> _disconnect() => _disconnecting ??= _releaseTransport();
+
+  Future<void> _releaseTransport() async {
+    try {
+      final subscription = _subscription;
+      _subscription = null;
+      await subscription?.cancel();
+      await _connection.disconnect();
+    } finally {
+      _disconnecting = null;
+    }
   }
 
   bool _canRetry(Object error) {

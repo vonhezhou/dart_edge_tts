@@ -113,8 +113,9 @@ void main() {
     final task = create();
     final synthesis = task.run();
     await connecting.future;
-    await task.stop();
+    final stopping = task.stop();
     release.complete();
+    await stopping;
     await synthesis;
     expect(bytes, isEmpty);
     expect(connection.isConnected, isFalse);
@@ -154,5 +155,55 @@ void main() {
     await task.stop();
     await synthesis;
     expect(connection.attempts, 1);
+  });
+  test(
+    'concurrent run callers share completion and do not start extra work',
+    () async {
+      final sent = Completer<void>();
+      connection.onRequest = (_) => sent.complete();
+      final task = create();
+      final first = task.run();
+      final second = task.run();
+      expect(second, same(first));
+      await sent.future;
+      connection.finish();
+      await Future.wait([first, second]);
+      expect(connection.attempts, 1);
+      expect(bytes, [1, 2, 3]);
+    },
+  );
+
+  test(
+    'repeated stop waits for existing cleanup and shares its future',
+    () async {
+      final releasing = Completer<void>();
+      final release = Completer<void>();
+      connection.beforeDisconnect = () {
+        releasing.complete();
+        return release.future;
+      };
+      connection.onRequest = (c) => c.finish();
+      final task = create();
+      final running = task.run();
+      await releasing.future;
+      var stopped = false;
+      final first = task.stop();
+      expect(task.stop(), same(first));
+      final stopping = first.then((_) => stopped = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(stopped, isFalse);
+      release.complete();
+      await running;
+      await stopping;
+      expect(stopped, isTrue);
+    },
+  );
+
+  test('stop before run prevents opening a connection', () async {
+    final task = create();
+    await task.stop();
+    await task.run();
+    expect(connection.attempts, 0);
+    expect(bytes, isEmpty);
   });
 }

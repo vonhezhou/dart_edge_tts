@@ -8,6 +8,7 @@ class FakeConnection extends SynthConnection {
   StreamController<dynamic>? controller;
   void Function(FakeConnection)? onRequest;
   Future<void> Function()? beforeConnect;
+  Future<void> Function()? beforeDisconnect;
   int attempts = 0;
   Voice? voice;
   TtsOptions? options;
@@ -40,7 +41,9 @@ class FakeConnection extends SynthConnection {
 
   @override
   Future<void> disconnect() async {
+    final wasConnected = isConnected;
     isConnected = false;
+    if (wasConnected) await beforeDisconnect?.call();
     await controller?.close();
   }
 

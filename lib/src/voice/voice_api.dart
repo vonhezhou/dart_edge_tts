@@ -7,7 +7,7 @@ import 'package:dart_edge_tts/src/network/request_auth.dart';
 import 'package:dart_edge_tts/src/utils/utils.dart';
 import 'package:http/http.dart' as http;
 
-/// Fetches voice metadata. Caching and voice selection belong to `EdgeTts`.
+/// Fetches voice metadata. Caching and stable voice identity belong to `VoiceCatalog`.
 class VoiceApi {
   /// Caller-supplied clients remain owned by the caller.
   static Future<List<Voice>> fetchVoices({http.Client? client}) async {
