@@ -46,6 +46,8 @@ class SynthStream {
 
   final _retryDelayFuture = CancellableDelayedFuture();
 
+  var _chunkAudioBytes = 0;
+
   var _stopGuard = false;
   var _runGuard = false;
 
@@ -172,6 +174,7 @@ class SynthStream {
       _textChunkCompleter = Completer<void>();
     }
 
+    _chunkAudioBytes = 0;
     _communicator.sendSynthRequest(
       voiceName: voiceName,
       synthReq: request,
@@ -245,7 +248,16 @@ class SynthStream {
         assert(chunk == null);
         _logger.info('Received turn.end signal');
         if (!_textChunkCompleter.isCompleted) {
-          _textChunkCompleter.complete();
+          if (_chunkAudioBytes == 0) {
+            _textChunkCompleter.completeError(
+              const EdgeTTSException(
+                EdgeTtsErrorCode.unknownServerResponse,
+                'No audio was received from the service.',
+              ),
+            );
+          } else {
+            _textChunkCompleter.complete();
+          }
         }
         return;
       }
@@ -263,6 +275,7 @@ class SynthStream {
       }
 
       if (chunk != null) {
+        _chunkAudioBytes += chunk.data.length;
         synthCallback.onAudioData(chunk.data, request.utteranceId);
       }
     } else {

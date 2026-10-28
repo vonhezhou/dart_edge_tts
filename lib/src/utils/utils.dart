@@ -52,7 +52,7 @@ List<String> splitText(String text) {
 
 /// Generate connection ID
 String uuidV4Str() {
-  return Uuid().v4();
+  return Uuid().v4().replaceAll('-', '');
 }
 
 /// Generate JavaScript-style date string
@@ -89,7 +89,7 @@ TtsBoundaryType? ttsBoundaryTypeFromStr(String str) {
 
 String _muid(int len) {
   var r = Random.secure();
-  const kCharsToUse = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890';
+  const kCharsToUse = '0123456789ABCDEF';
   return List.generate(
     len,
     (index) => kCharsToUse[r.nextInt(kCharsToUse.length)],
@@ -110,6 +110,6 @@ Map<String, String> headersWithMuid(Map<String, String> headers) {
     combinedHeaders[entry.key] = entry.value;
   }
 
-  combinedHeaders["Cookie"] = "muid=${_muid(16)};";
+  combinedHeaders["Cookie"] = "muid=${_muid(32)};";
   return combinedHeaders;
 }

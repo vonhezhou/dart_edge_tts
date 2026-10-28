@@ -2,9 +2,9 @@
 library;
 
 // Import required crypto libraries
-import 'dart:convert';
+import 'dart:io' show HttpDate;
 
-import 'package:crypto/crypto.dart';
+import 'package:dart_edge_tts/src/utils/gec_v2.dart';
 import 'package:dart_edge_tts/exceptions.dart';
 import 'package:dart_edge_tts/src/constants.dart';
 import 'package:logging/logging.dart';
@@ -35,7 +35,7 @@ class ClockSkewManager {
   static double? parseRfc2616Date(String date) {
     try {
       // Parse RFC 2616 date format: "Mon, 01 Jan 2024 12:00:00 GMT"
-      final parsed = DateTime.parse(date.replaceAll('GMT', '').trim());
+      final parsed = HttpDate.parse(date);
       return parsed.millisecondsSinceEpoch / 1000;
     } catch (e) {
       _logger.warning("parseRfc2616Date: $e");
@@ -52,7 +52,10 @@ class ClockSkewManager {
     ///         e (Exception): The client response error to handle.
     ///     Returns:
     ///         None
-    final serverDate = e.headers["Date"];
+    final serverDate = e.headers.entries
+        .where((entry) => entry.key.toLowerCase() == 'date')
+        .map((entry) => entry.value)
+        .firstOrNull;
     if (serverDate == null || serverDate.isEmpty) {
       throw SkewAdjustmentError("No server date in headers.");
     }
@@ -68,24 +71,6 @@ class ClockSkewManager {
 
   /// Generates the Sec-MS-GEC token value.
   static String generateSecMsGec() {
-    // Get the current timestamp in Unix format with clock skew correction
-    var ticks = getUnixTimestamp();
-
-    // Switch to Windows file time epoch (1601-01-01 00:00:00 UTC)
-    ticks += winEpoch;
-
-    // Round down to the nearest 5 minutes (300 seconds)
-    ticks -= ticks % 300;
-
-    // Convert the ticks to 100-nanosecond intervals (Windows file time format)
-    ticks *= sToNs / 100;
-
-    // Create the string to hash by concatenating the ticks and the trusted client token
-    final strToHash = "${ticks.toInt()}${Constants.trustedClientToken}";
-
-    // Compute the SHA256 hash and return the uppercased hex digest
-    final bytes = utf8.encode(strToHash);
-    final digest = sha256.convert(bytes);
-    return digest.toString().toUpperCase();
+    return generateSecMsGecV2(getUnixTimestamp(), Constants.trustedClientToken);
   }
 }

@@ -148,15 +148,16 @@ class MessageParser {
     try {
       final headers = <String, String>{};
       for (final line in headerStr.split("\r\n")) {
-        final keyValuePair = line.split(":");
-        if (keyValuePair.length == 2) {
-          headers[keyValuePair[0]] = keyValuePair[1];
-        } else {
+        final separator = line.indexOf(':');
+        if (separator <= 0) {
           throw EdgeTTSException(
             EdgeTtsErrorCode.unknownServerResponse,
             "Unexpected header line: $line",
           );
         }
+        headers[line.substring(0, separator)] = line
+            .substring(separator + 1)
+            .trim();
       }
 
       return headers;

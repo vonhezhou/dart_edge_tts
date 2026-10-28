@@ -11,8 +11,11 @@ and the Flutter guide for
 [developing packages and plugins](https://flutter.dev/to/develop-packages). 
 -->
 
-**IMPORTANT** around December 1, 2025, Microsoft made breaking changes to the underlying API/protocol used by the Edge TTS "Read Aloud" feature.
-In short, this package no longer works, use [Azure AI Speech SDK](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech) instead
+**Service verified working on 2026-10-28.** This port now uses the v2
+`Sec-MS-GEC` authentication implemented by Python
+[edge-tts](https://github.com/rany2/edge-tts/tree/bd44c1d1aaebdc1db7f47456ee12431b42ec7cac).
+The earlier warning about the December 2025 service breakage is superseded by
+this verified implementation.
 
 A Dart port of [edge-tts](https://github.com/rany2/edge-tts) that allows you to use Microsoft Edge's online text-to-speech service from your Dart/Flutter applications.
 
@@ -24,9 +27,69 @@ A Dart port of [edge-tts](https://github.com/rany2/edge-tts) that allows you to 
 
 ## Usage
 
-TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder.
-
 ```dart
-const like = 'sample';
+import 'dart:io';
+import 'package:dart_edge_tts/dart_edge_tts.dart';
+
+Future<void> main() async {
+  final client = EdgeTts();
+  final voices = await client.getVoices();
+  final voice = voices.firstWhere((v) => v.shortName == 'zh-CN-XiaoxiaoNeural');
+  final callback = FileSynthCallback(audio: File('hello.mp3').openWrite());
+  try {
+    await client.synthText(
+      request: SynthRequest(
+        utteranceId: 'hello', text: '你好，世界。', voice: voice.name,
+      ),
+      callback: callback,
+    ).synth();
+  } finally {
+    await callback.close();
+    await client.stopAll();
+    await client.dispose();
+  }
+}
 ```
+
+`SynthCallback.onError` reports synthesis errors. Applications that need to fail
+on errors should capture that callback; `synth()` itself reports them through
+the callback rather than throwing them to its caller.
+
+## Verification
+
+Offline regression tests:
+
+```sh
+dart test
+dart analyze
+```
+
+Explicit live acceptance test (requires network access, `ffprobe`, and `ffmpeg`):
+
+```sh
+dart run tool/verify_live.dart
+```
+
+This fetches and saves the voice list, selects `zh-CN-XiaoxiaoNeural`, synthesizes
+Chinese text, and writes `build/acceptance/dart.mp3` and `report.json`. It fails
+if synthesis reports errors, no audio is received, MP3 decoding fails, PCM is
+silent, or the speech boundary text differs from the input.
+
+On 2026-10-28, both upstream Python 7.3.1 (commit
+`bd44c1d1aaebdc1db7f47456ee12431b42ec7cac`) and this Dart port returned **322
+voices** and produced a **48,240-byte, 8.04-second MP3 at 24 kHz, mono** for:
+
+> 你好，这是语音合成验收测试。今天我们验证声音列表和音频数据是否正常。
+
+The entire Dart MP3 decoded successfully to 192,960 PCM samples, with peak
+21,429 and RMS approximately 3,650 (signed 16-bit scale). The returned boundary
+text matched the input. These checks establish valid, non-silent audio and
+matching service metadata; they do not perform independent speech recognition.
+The service may change, so use the live acceptance test to verify availability
+in your own environment.
+
+## Upstream attribution
+
+The v2 authentication implementation is adapted from `rany2/edge-tts` under
+LGPL-3.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+[LICENSE.edge-tts](LICENSE.edge-tts), and [gpl-3.0.txt](gpl-3.0.txt).

@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:io' hide HttpException;
 
 import 'package:dart_edge_tts/exceptions.dart';
 import 'package:dart_edge_tts/src/constants.dart';
 import 'package:dart_edge_tts/src/synth/synth_api.dart';
+import 'package:dart_edge_tts/src/synth/websocket_connect.dart';
 import 'package:dart_edge_tts/src/utils/clock_skew_manager.dart';
 import 'package:dart_edge_tts/src/utils/utils.dart';
 import 'package:logging/logging.dart';
@@ -13,10 +14,10 @@ final _logger = Logger('WebSocketClient');
 /// WebSocket通信处理类，负责建立和管理与TTS服务的连接
 class SynthClient with SynthApi {
   final Duration connectTimeout;
-  late final WebSocket _socket;
+  late WebSocket _socket;
   bool _isConnected = false;
 
-  SynthClient({this.connectTimeout = const Duration(seconds: 1)});
+  SynthClient({this.connectTimeout = const Duration(seconds: 10)});
 
   /// 建立WebSocket连接
   Future<void> connect() async {
@@ -24,16 +25,30 @@ class SynthClient with SynthApi {
       return;
     }
 
-    final url =
-        '${Constants.wssUrl()}&ConnectionId=${uuidV4Str()}&Sec-MS-GEC=${ClockSkewManager.generateSecMsGec()}&Sec-MS-GEC-Version=${Constants.secMsGecVersion}';
-
-    _logger.info('Connecting to WebSocket: ${url.split('?')[0]}...');
+    Future<WebSocket> open() {
+      final url = Uri.parse(Constants.wssUrl()).replace(
+        queryParameters: {
+          ...Uri.parse(Constants.wssUrl()).queryParameters,
+          'ConnectionId': uuidV4Str(),
+          'Sec-MS-GEC': ClockSkewManager.generateSecMsGec(),
+          'Sec-MS-GEC-Version': Constants.secMsGecVersion,
+        },
+      );
+      return connectWebSocket(
+        url,
+        headersWithMuid(Constants.wssHeaders),
+        connectTimeout,
+      );
+    }
 
     try {
-      _socket = await WebSocket.connect(
-        url,
-        headers: headersWithMuid(Constants.wssHeaders),
-      ).timeout(connectTimeout);
+      try {
+        _socket = await open();
+      } on HttpException catch (e) {
+        if (e.statusCode != 403) rethrow;
+        ClockSkewManager.handleClientResponseError(e);
+        _socket = await open();
+      }
 
       _isConnected = true;
       _logger.info('WebSocket connection established successfully');

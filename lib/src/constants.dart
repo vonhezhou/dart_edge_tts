@@ -30,9 +30,9 @@ class Constants {
       "https://$baseUrlV2/voices/list?Ocp-Apim-Subscription-Key=$trustedClientToken";
 
   // Browser version information
-  static const String chromiumFullVersion = "143.0.3650.8 0";
+  static const String chromiumFullVersion = "143.0.3650.75";
   static final String chromiumMajorVersion = chromiumFullVersion.split(".")[0];
-  static final String secMsGecVersion = "1-$chromiumFullVersion";
+  static final String secMsGecVersion = "2-$chromiumFullVersion";
 
   // Base headers
   static final Map<String, String> baseHeaders = {
@@ -40,7 +40,8 @@ class Constants {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         " (KHTML, like Gecko) Chrome/$chromiumMajorVersion.0.0.0 Safari/537.36"
         " Edg/$chromiumMajorVersion.0.0.0",
-    "Accept-Encoding": "gzip, deflate, br",
+    // dart:io transparently decodes gzip; do not advertise Brotli/Zstandard.
+    "Accept-Encoding": "gzip",
     "Accept-Language": "en-US,en;q=0.9",
   };
 
@@ -50,7 +51,6 @@ class Constants {
       "Pragma": "no-cache",
       "Cache-Control": "no-cache",
       "Origin": "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold",
-      "Sec-WebSocket-Protocol": "synthesize",
       "Sec-WebSocket-Version": "13",
     },
     ...baseHeaders,
