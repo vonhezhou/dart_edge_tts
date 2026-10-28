@@ -1,0 +1,158 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dart_edge_tts/dart_edge_tts.dart';
+import 'package:dart_edge_tts/exceptions.dart' show WebsocketCloseException;
+import 'package:dart_edge_tts/src/synth/synthesis_task.dart';
+import 'package:dart_edge_tts/src/utils/utils.dart';
+import 'package:test/test.dart';
+
+import 'support/fake_connection.dart';
+
+void main() {
+  late FakeConnection connection;
+  late List<int> bytes;
+  final voice = Voice(
+    name: 'test',
+    shortName: 'test',
+    locale: 'en-US',
+    gender: 'Female',
+    status: 'GA',
+  );
+  setUp(() {
+    connection = FakeConnection();
+    bytes = [];
+  });
+  SynthesisTask create({
+    String text = 'hello',
+    int retries = 1,
+    Duration retryDelay = const Duration(milliseconds: 1),
+  }) => SynthesisTask(
+    utterance: TtsUtterance(id: 'test', text: text),
+    voice: voice,
+    options: const TtsOptions(),
+    clientOptions: TtsClientOptions(
+      maxRetries: retries,
+      retryDelay: retryDelay,
+    ),
+    connection: connection,
+    onAudio: bytes.addAll,
+    onBoundary: (_) {},
+  );
+
+  test(
+    'success releases transport and repeated run cannot replay audio',
+    () async {
+      connection.onRequest = (c) => c.finish();
+      final task = create();
+      await task.run();
+      await task.run();
+      await task.stop();
+      expect(bytes, [1, 2, 3]);
+      expect(connection.isConnected, isFalse);
+    },
+  );
+
+  test('malformed response throws and releases transport', () async {
+    connection.onRequest = (c) => c.controller!.add('Path:unexpected\r\n\r\n');
+    await expectLater(create().run(), throwsA(isA<EdgeTTSException>()));
+    expect(connection.isConnected, isFalse);
+  });
+
+  test('empty audio throws', () async {
+    connection.onRequest = (c) => c.finish(audio: false);
+    await expectLater(create().run(), throwsA(isA<EdgeTTSException>()));
+  });
+
+  test(
+    'retry reconnects with a fresh budget for each internal text chunk',
+    () async {
+      var sends = 0;
+      connection.onRequest = (c) {
+        sends++;
+        if (sends.isOdd) {
+          unawaited(c.controller!.close());
+        } else {
+          c.finish();
+        }
+      };
+      final text = 'word ' * 1000;
+      final chunks = splitText(text).length;
+      expect(chunks, greaterThan(1));
+      await create(text: text).run();
+      expect(connection.attempts, chunks + 1);
+      expect(sends, chunks * 2);
+      expect(bytes.length, chunks * 3);
+    },
+  );
+
+  test('partial audio is not replayed after transport failure', () async {
+    connection.onRequest = (c) {
+      final header = ascii.encode('Path:audio\r\nContent-Type:audio/mpeg\r\n');
+      c.controller!.add([
+        header.length >> 8,
+        header.length & 255,
+        ...header,
+        1,
+      ]);
+      unawaited(c.controller!.close());
+    };
+    await expectLater(create().run(), throwsA(isA<WebsocketCloseException>()));
+    expect(connection.attempts, 1);
+    expect(bytes, [1]);
+  });
+
+  test('stop during connection setup prevents sending', () async {
+    final connecting = Completer<void>();
+    final release = Completer<void>();
+    connection.beforeConnect = () {
+      connecting.complete();
+      return release.future;
+    };
+    connection.onRequest = (_) => fail('Request sent after cancellation');
+    final task = create();
+    final synthesis = task.run();
+    await connecting.future;
+    await task.stop();
+    release.complete();
+    await synthesis;
+    expect(bytes, isEmpty);
+    expect(connection.isConnected, isFalse);
+  });
+
+  test('retry limit terminates persistently closed connections', () async {
+    connection.onRequest = (c) => unawaited(c.controller!.close());
+    await expectLater(
+      create(retries: 2).run(),
+      throwsA(isA<WebsocketCloseException>()),
+    );
+    expect(connection.attempts, 3);
+  });
+
+  test('stop unblocks waiting for audio', () async {
+    final sent = Completer<void>();
+    connection.onRequest = (_) => sent.complete();
+    final task = create();
+    final synthesis = task.run();
+    await sent.future;
+    await task.stop();
+    await synthesis;
+    expect(bytes, isEmpty);
+    expect(connection.isConnected, isFalse);
+  });
+
+  test('stop cancels a pending retry delay', () async {
+    final sent = Completer<void>();
+    connection.onRequest = (c) {
+      sent.complete();
+      unawaited(c.controller!.close());
+    };
+    final task = create(retryDelay: const Duration(hours: 1));
+    final synthesis = task.run();
+    await sent.future;
+    await Future<void>.delayed(Duration.zero);
+    await task.stop();
+    await synthesis;
+    expect(connection.attempts, 1);
+  });
+}

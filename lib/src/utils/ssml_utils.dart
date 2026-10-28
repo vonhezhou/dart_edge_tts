@@ -1,7 +1,7 @@
-import 'package:dart_edge_tts/src/synth/synth_request.dart';
+import 'package:dart_edge_tts/src/session/tts_models.dart';
 import 'package:dart_edge_tts/src/utils/utils.dart';
 
-extension SynthRequestExtension on SynthRequest {
+extension TtsOptionsSsml on TtsOptions {
   String get pitchStr => '${((pitch - 1.0) * 100.0).toInt()}%';
   String get rateStr => rate.toStringAsFixed(2);
   String get volumeStr => '${(volume * 100.0).toInt()}';

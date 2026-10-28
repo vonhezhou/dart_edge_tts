@@ -3,7 +3,8 @@ import 'dart:core';
 import 'package:dart_edge_tts/exceptions.dart';
 import 'package:dart_edge_tts/src/constants.dart';
 import 'package:dart_edge_tts/src/models/audio_metadata_parser.dart';
-import 'package:dart_edge_tts/src/synth/synth_callback.dart';
+import 'package:dart_edge_tts/src/synth/speech_boundary.dart';
+import 'package:dart_edge_tts/src/session/tts_models.dart';
 import 'package:dart_edge_tts/src/utils/utils.dart';
 import 'package:dart_edge_tts/src/utils/xml_escape.dart';
 import 'package:logging/logging.dart';
@@ -97,7 +98,10 @@ class MessageParser {
   }
 
   /// 解析文本消息（元数据）
-  (Map<String, String>, TtsMetaData?) parseTextMessage(String message) {
+  /// A service frame can contain multiple boundaries; preserve all of them.
+  (Map<String, String>, List<SpeechBoundary>) parseTextMessages(
+    String message,
+  ) {
     try {
       final messages = message.split("\r\n\r\n");
       final headers = _parseHeaders(messages.first.trim());
@@ -112,9 +116,11 @@ class MessageParser {
 
         // Update the last duration offset for use by the next SSML request.
         lastDurationOffsetUs =
-            parsedMessage.offsetUs + parsedMessage.durationUs;
+            parsedMessage.last.offsetUs + parsedMessage.last.durationUs;
         if (kLogLevel <= Level.FINE) {
-          _logger.fine('Metadata parsed successfully: ${parsedMessage.type}');
+          _logger.fine(
+            'Metadata parsed successfully: ${parsedMessage.length} boundaries',
+          );
         }
         return (headers, parsedMessage);
       } else if (path == "turn.end") {
@@ -128,7 +134,7 @@ class MessageParser {
         if (kLogLevel <= Level.FINE) {
           _logger.fine('Turn end signal received');
         }
-        return (headers, null);
+        return (headers, const []);
       } else if (path != "response" && path != "turn.start") {
         throw EdgeTTSException(
           EdgeTtsErrorCode.unknownServerResponse,
@@ -136,7 +142,7 @@ class MessageParser {
         );
       }
 
-      return (headers, null);
+      return (headers, const []);
     } catch (e) {
       _logger.severe('Error parsing text message: $e');
       rethrow;
@@ -168,7 +174,7 @@ class MessageParser {
   }
 
   /// 解析音频元数据
-  TtsMetaData _parseAudioMetaData(String message) {
+  List<SpeechBoundary> _parseAudioMetaData(String message) {
     if (kLogLevel <= Level.FINE) {
       _logger.fine("Audio metadata parsed successfully: $message");
     }
@@ -182,27 +188,30 @@ class MessageParser {
         );
       }
 
-      if (jsonData.metadataList.length > 1) {
-        _logger.warning(
-          "${jsonData.metadataList.length} metadatas found in message: $message",
-        );
-      }
-
+      final result = <SpeechBoundary>[];
       for (final metadata in jsonData.metadataList) {
-        if (ttsBoundaryTypeFromStr(metadata.type) case final type?) {
-          return TtsMetaData(
-            type: type,
-            offsetUs:
-                (metadata.data.offset.toDouble() / 10.0).round() +
-                offsetCompensationUs,
-            durationUs: (metadata.data.duration.toDouble() / 10.0).round(),
-            text: XmlEscape.unescape(metadata.data.text.text),
+        final type = switch (metadata.type) {
+          'WordBoundary' => BoundaryType.word,
+          'SentenceBoundary' => BoundaryType.sentence,
+          _ => null,
+        };
+        if (type != null) {
+          result.add(
+            SpeechBoundary(
+              type: type,
+              offsetUs:
+                  (metadata.data.offset.toDouble() / 10.0).round() +
+                  offsetCompensationUs,
+              durationUs: (metadata.data.duration.toDouble() / 10.0).round(),
+              text: XmlEscape.unescape(metadata.data.text.text),
+            ),
           );
         } else {
           _logger.warning("Unknown metadata type: ${metadata.type}");
         }
       }
 
+      if (result.isNotEmpty) return result;
       throw EdgeTTSException(
         EdgeTtsErrorCode.unknownServerResponse,
         "No known audio metadata found: $message",

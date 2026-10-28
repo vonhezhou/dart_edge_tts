@@ -1,140 +1,193 @@
-import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dart_edge_tts/src/session/tts_models.dart';
+import 'package:dart_edge_tts/src/session/tts_session.dart';
+import 'package:dart_edge_tts/src/session/tts_file_writer.dart';
 
 import 'package:dart_edge_tts/src/models/voice.dart';
-import 'package:dart_edge_tts/src/synth/synth_callback.dart';
-import 'package:dart_edge_tts/src/synth/synth_request.dart';
-import 'package:dart_edge_tts/src/synth/synth_stream.dart';
+import 'package:dart_edge_tts/src/synth/synthesis_task.dart';
+import 'package:dart_edge_tts/src/synth/synth_client.dart';
+import 'package:dart_edge_tts/src/synth/synth_connection.dart';
 import 'package:dart_edge_tts/src/voice/voice_api.dart';
-import 'package:logging/logging.dart';
 import 'package:http/http.dart' as http;
 
-final _logger = Logger('EdgeTTS');
+class EdgeTts {
+  final List<Voice> _voices = [];
 
-class EdgeTts implements SynthStreamDelegate {
-  final List<Voice> voices = [];
+  final SynthConnection Function(TtsUtterance) _connectionFactory;
+  final TtsClientOptions options;
+  final Set<TtsSession> _sessions = {};
+  final Set<String> _availableVoiceNames = {};
+  bool _closed = false;
+  Future<void>? _closing;
 
-  final String? _proxy;
-
-  bool _isStarted = false;
   final http.Client? _httpClient;
   Future<List<Voice>>? _voiceUpdate;
 
-  int _nextRequestId = 0;
-
-  var _streams = <int, SynthStream>{};
-
   /// A supplied HTTP client is owned and closed by the caller.
-  EdgeTts({String? proxy, http.Client? httpClient})
-    : _proxy = proxy,
-      _httpClient = httpClient;
+  EdgeTts({
+    http.Client? httpClient,
+    TtsClientOptions options = const TtsClientOptions(),
+  }) : this._(
+         httpClient: httpClient,
+         options: options,
+         connectionFactory: (_) =>
+             SynthClient(connectTimeout: options.connectTimeout),
+       );
 
-  Future<void> init() async {
-    if (_isStarted) {
-      return;
-    }
-    await _updateVoices(refresh: true);
-    _isStarted = true;
+  EdgeTts._({
+    http.Client? httpClient,
+    required this.options,
+    required SynthConnection Function(TtsUtterance) connectionFactory,
+  }) : _httpClient = httpClient,
+       _connectionFactory = connectionFactory {
+    options.validate();
   }
 
-  /// Creates a synthesis stream. Call `synth()` on the returned stream to start.
-  SynthStream synthText({
-    required SynthRequest request,
-    required SynthCallback callback,
+  /// Returns an immutable snapshot of voices available to this client.
+  Future<List<Voice>> listVoices({bool refresh = false}) async {
+    _ensureOpen();
+    await _updateVoices(refresh: refresh);
+    return List.unmodifiable(_voices);
+  }
+
+  TtsSession createSession({
+    required Voice voice,
+    TtsOptions options = const TtsOptions(),
+    int maxPendingUtterances = 8,
+    TtsInterruptionStrategy? interruptionStrategy,
   }) {
-    if (request.text.isEmpty) {
-      throw ArgumentError('text must not be empty');
+    _ensureOpen();
+    options.validate();
+    if (!_availableVoiceNames.contains(voice.name)) {
+      throw ArgumentError(
+        'Select a Voice returned by this client.listVoices()',
+      );
     }
-
-    final newReqId = _nextRequestId++;
-    final newReq = SynthStream(
-      id: newReqId,
-      delegate: this,
-      request: request,
-      synthCallback: callback,
-      proxy: _proxy,
+    final session = SynthesisSession(
+      maxPendingUtterances: maxPendingUtterances,
+      interruptionStrategy: interruptionStrategy,
+      onClose: _sessions.remove,
+      createTask: (utterance, onAudio, onBoundary) => SynthesisTask(
+        utterance: utterance,
+        voice: voice,
+        options: options,
+        clientOptions: this.options,
+        connection: _connectionFactory(utterance),
+        onAudio: onAudio,
+        onBoundary: onBoundary,
+      ),
     );
-
-    _streams[newReqId] = newReq;
-    return newReq;
+    _sessions.add(session);
+    return session;
   }
 
-  Future<void> stopAll() async {
-    final allStreamsMap = _streams;
-    _streams = <int, SynthStream>{};
-
-    await Future.wait(
-      allStreamsMap.values.map((stream) async {
-        try {
-          await stream.stop();
-        } catch (error) {
-          _logger.warning('Failed to stop synthesis stream: $error');
-        }
-      }),
-    );
+  /// Single-utterance streaming; subscription cancellation cancels synthesis.
+  Stream<TtsEvent> stream(
+    TtsUtterance utterance, {
+    required Voice voice,
+    TtsOptions options = const TtsOptions(),
+  }) async* {
+    final session = createSession(voice: voice, options: options);
+    try {
+      await session.add(utterance);
+      session.finishInput();
+      yield* session.events;
+    } finally {
+      await session.cancel();
+    }
   }
 
-  Future<void> dispose() async {
-    _isStarted = false;
-    await stopAll();
-  }
-
-  /// Get the default voice.
-  /// Selects the first voice of the platform language from [EdgeTts.getVoices]
-  /// might be null if [EdgeTts.getVoices] returns an empty list
-  ///
-  /// [languageCode] The language code to filter voices. If null, the default language
-  /// of the system will be used. e.g. 'en', 'zh'
-  Voice? getDefaultVoice({String? languageCode}) {
-    languageCode ??= Platform.localeName.split(RegExp(r'[_-]')).first;
-    for (final voice in voices) {
-      if (voice.language == languageCode) {
-        return voice;
+  Future<TtsAudio> synthesize(
+    TtsUtterance utterance, {
+    required Voice voice,
+    TtsOptions options = const TtsOptions(),
+  }) async {
+    final bytes = BytesBuilder(copy: false);
+    final boundaries = <TtsBoundary>[];
+    await for (final event in stream(
+      utterance,
+      voice: voice,
+      options: options,
+    )) {
+      if (event is TtsAudioChunk) bytes.add(event.bytes);
+      if (event is TtsBoundary) boundaries.add(event);
+      if (event is TtsUtteranceCancelled) {
+        throw TtsSynthesisException(
+          utterance.id,
+          StateError('Synthesis was cancelled'),
+        );
       }
     }
-
-    if (voices.isNotEmpty) {
-      return voices.first;
+    final audio = bytes.takeBytes();
+    if (audio.isEmpty) {
+      throw TtsSynthesisException(
+        utterance.id,
+        StateError('No audio received'),
+      );
     }
-
-    return null;
+    return TtsAudio(
+      utteranceId: utterance.id,
+      bytes: audio,
+      boundaries: boundaries,
+    );
   }
 
-  /// Get the list of available voices.
-  ///
-  /// [refresh] Whether to refresh the list of voices.
-  /// If set to true, the list of voices will be fetched from the server.
-  /// Otherwise, the cached list of voices will be returned.
-  Future<List<Voice>> getVoices({bool refresh = false}) async {
-    await _updateVoices(refresh: refresh);
-    return voices;
+  /// Writes incrementally to temporary files, then publishes the completed files.
+  Future<void> save(
+    TtsUtterance utterance, {
+    required Voice voice,
+    required String audioPath,
+    String? subtitlesPath,
+    TtsOptions options = const TtsOptions(),
+  }) => writeTtsFiles(
+    stream(utterance, voice: voice, options: options),
+    utterance,
+    audioPath: audioPath,
+    subtitlesPath: subtitlesPath,
+  );
+
+  /// Cancels all sessions. A closed client cannot be reused.
+  Future<void> close() => _closing ??= _closeClient();
+
+  Future<void> _closeClient() async {
+    _closed = true;
+    await Future.wait(_sessions.toList().map((session) => session.cancel()));
   }
 
-  @override
-  void onSynthClose(SynthStream request) {
-    _streams.remove(request.id);
-  }
-
-  @override
-  Future<Voice?> fetchDefaultVoice() async {
-    await _updateVoices();
-    return getDefaultVoice();
+  void _ensureOpen() {
+    if (_closed) throw StateError('EdgeTts is closed');
   }
 
   /// Updates the list of available voices.
   Future<List<Voice>> _updateVoices({bool refresh = false}) async {
     if (_voiceUpdate case final pending?) return pending;
-    if (voices.isNotEmpty && !refresh) return voices;
+    if (_voices.isNotEmpty && !refresh) return _voices;
 
     final update = VoiceApi.fetchVoices(client: _httpClient);
     _voiceUpdate = update;
     try {
       final newVoices = await update;
-      voices
+      _availableVoiceNames
+        ..clear()
+        ..addAll(newVoices.map((voice) => voice.name));
+      _voices
         ..clear()
         ..addAll(newVoices);
-      return voices;
+      return _voices;
     } finally {
       _voiceUpdate = null;
     }
   }
 }
+
+/// Internal integration-test hook; intentionally excluded from package exports.
+EdgeTts createEdgeTtsForTesting({
+  http.Client? httpClient,
+  TtsClientOptions options = const TtsClientOptions(),
+  required SynthConnection Function(TtsUtterance) connectionFactory,
+}) => EdgeTts._(
+  httpClient: httpClient,
+  options: options,
+  connectionFactory: connectionFactory,
+);

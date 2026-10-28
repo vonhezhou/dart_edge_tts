@@ -27,55 +27,155 @@ A Dart port of [edge-tts](https://github.com/rany2/edge-tts) that allows you to 
 
 ## Usage
 
+Fetch a `Voice` object, then supply your own utterance ID:
+
 ```dart
-import 'dart:io';
 import 'package:dart_edge_tts/dart_edge_tts.dart';
 
 Future<void> main() async {
-  final client = EdgeTts();
-  final voices = await client.getVoices();
-  final voice = voices.firstWhere((v) => v.shortName == 'zh-CN-XiaoxiaoNeural');
-  final callback = FileSynthCallback(audio: File('hello.mp3').openWrite());
+  final tts = EdgeTts();
   try {
-    await client.synthText(
-      request: SynthRequest(
-        utteranceId: 'hello', text: '你好，世界。', voice: voice.name,
-      ),
-      callback: callback,
-    ).synth();
+    final voice = (await tts.listVoices()).firstWhere(
+      (voice) => voice.shortName == 'zh-CN-XiaoxiaoNeural',
+    );
+    final utterance = TtsUtterance(id: 'page-1', text: '你好，世界。');
+    final audio = await tts.synthesize(utterance, voice: voice);
+    print('${audio.utteranceId}: ${audio.bytes.length} bytes');
+
+    await tts.save(utterance, voice: voice,
+      audioPath: 'hello.mp3', subtitlesPath: 'hello.srt');
   } finally {
-    await callback.close();
-    await client.stopAll();
-    await client.dispose();
+    await tts.close();
   }
 }
 ```
 
-`SynthCallback.onError` reports synthesis errors. Applications that need to fail
-on errors should capture that callback; `synth()` itself reports them through
-the callback rather than throwing them to its caller.
+`listVoices()` returns an immutable cached snapshot. `refresh: true` refreshes
+it; concurrent fetches share one request. Synthesis takes a `Voice` whose stable
+name exists in this client's fetched catalog, including objects retained across
+catalog refreshes. It does not accept an arbitrary voice-name string.
 
-## Project structure
+`TtsOptions(rate: 1.2, volume: 0.8, pitch: 1.0)` configures an utterance or
+session. Values are validated: rate 0.5–2.0, volume 0–1.0, pitch 0.5–1.5.
+`TtsClientOptions` on `EdgeTts` configures connection timeout and retries.
+An optional `httpClient` configures voice-list requests and remains caller-owned.
 
-- `lib/src/network/request_auth.dart`: shared authentication and one-time clock
-  skew retry for HTTP requests and WebSocket handshakes.
-- `lib/src/voice/voice_api.dart`: voice metadata requests and decoding.
-  `EdgeTts` owns the cache and merges concurrent refresh requests.
-- `lib/src/synth/synth_connection.dart`: transport boundary;
-  `SynthClient` implements the WebSocket connection and `SynthStream` manages
-  text chunks, retries, cancellation, and callbacks.
-- `lib/src/synth/message_parser.dart`: protocol parsing and metadata timing.
+### Continuous input and page changes
+
+```dart
+final session = tts.createSession(
+  voice: voice,
+  maxPendingUtterances: 8,
+  interruptionStrategy: (context) => context.audioStarted
+      ? TtsInterruptionPolicy.finishCurrent
+      : TtsInterruptionPolicy.immediate,
+);
+
+final output = session.events.listen((event) {
+  switch (event) {
+    case TtsAudioChunk(:final utteranceId, :final bytes):
+      // Feed audio to your player, associating it with utteranceId.
+    case TtsBoundary(:final utteranceId, :final range):
+      // Look up your own original text and use substring(range.start, range.end).
+    case TtsQueueFlushed(:final policy, :final retainedUtteranceId):
+      // Reset the player's buffered playlist too; see example/audiobook.dart.
+    default:
+      break;
+  }
+}, onError: (Object error) {
+  // TtsSynthesisException carries utteranceId and the underlying cause.
+});
+
+await session.add(TtsUtterance(id: 'p1', text: '第一段。'));
+// Input can arrive after an arbitrary wait; an empty queue stays open.
+await session.add(TtsUtterance(id: 'p2', text: '第二段。'));
+
+// Page jump: clear pending text and immediately stop current synthesis.
+await session.add(TtsUtterance(id: 'p100', text: '跳页后的正文。'),
+  queueMode: TtsQueueMode.flush,
+  interruptionPolicy: TtsInterruptionPolicy.immediate);
+
+// Clear pending text, but finish the current synthesis before the new page.
+await session.add(TtsUtterance(id: 'p200', text: '另一页正文。'),
+  queueMode: TtsQueueMode.flush,
+  interruptionPolicy: TtsInterruptionPolicy.finishCurrent);
+
+session.finishInput();
+await session.done;
+```
+
+- `add()` completes when the input is accepted, not when synthesis or playback
+  completes. Await each add to apply queue backpressure. The capacity counts
+  pending utterances, excluding the active one. Waiting producers retain their
+  own input until admission; do not fire an entire book's adds without awaiting.
+- `queueMode.add` preserves order. `queueMode.flush` cancels pending utterances
+  and applies the per-add interruption policy, or the custom session strategy,
+  or `immediate` by default, in that priority order.
+- `finishCurrent` finishes the active **utterance**, including all its internal
+  text chunks. It does not wait for playback. `TtsQueueFlushed` identifies the
+  active synthesis that is retained; a player may also finish its currently
+  playing item before advancing to retained/new audio.
+- Pending utterances receive `TtsUtteranceCancelled`. Adds still waiting for
+  capacity when a flush arrives fail with `TtsQueueClearedException` and are not
+  silently appended after the jump. IDs must be unique for the entire session,
+  including cancelled and superseded input.
+- `finishInput()` rejects further adds, drains accepted work and closes events.
+  `cancel()` discards queued work and stops the active synthesis. Cancelling the
+  event subscription cancels the session. A paused subscription pauses transport
+  delivery and prevents starting additional utterances.
+- Synthesis failures stop the session. Both the stream error and `done` carry
+  `TtsSynthesisException` with the failing utterance ID. Handle either API (or
+  both); the unused `done` error does not become an uncaught asynchronous error.
+- `done` means audio production stopped, not that playback finished. `close()`
+  cancels all client sessions and permanently closes the client.
+
+Events carry the caller's utterance ID and do not echo the input text. Boundary
+ranges use UTF-16 indices into the original text, and timestamps are `Duration`
+values relative to the utterance. XML escaping and internal text chunks are
+handled internally. `TtsAudio` contains MP3 bytes and boundary metadata.
+`stream(utterance, voice: voice)` exposes the same events for one utterance.
+
+`save()` streams to temporary files and then publishes successful output. It
+cleans its temporary files on failure and preserves existing output if synthesis
+fails. Audio/subtitle publication is sequential, not a two-file transaction.
+
+### Runnable audiobook example
+
+```sh
+# Network synthesis, delayed input and both reset policies; no audible playback.
+dart run example/audiobook.dart --demo --no-play
+
+# Interactive playback: append text, jump TEXT, smooth TEXT, quit.
+dart run example/audiobook.dart
+```
+
+The example uses `afplay` on macOS and `ffplay` elsewhere (`--player=ffplay`
+overrides it). It streams audio to per-utterance MP3 files under
+`build/audiobook`, bounds the completed playback queue, and resets stale playback
+buffers on page changes. Smooth reset lets the playing item finish and retains
+active synthesis; immediate reset stops the player. It also signals the player
+before a flush so a paused event subscription cannot delay an immediate reset.
+
+This CLI reference plays completed utterances as playlist items; transitions may
+have gaps. For continuous low-latency playback, feed `TtsAudioChunk.bytes` into
+your platform's streaming decoder and implement buffer flush/fade in that
+player. Finishing an utterance avoids cutting it off; sample-level fades and
+crossfades belong to the audio player.
+
+### Public API and structure
+
+The public entry point exports `EdgeTts`, `Voice`, session models/events,
+`TtsSession`, public synthesis errors and the package version. The client exposes
+`listVoices`, `synthesize`, `save`, `stream`, `createSession` and `close`.
+All synthesis failures use Future/Stream errors. Voice cache, transport,
+protocol metadata, task execution and subtitle composition are internal.
+
+- `lib/src/session/`: input/output models, queueing, reset policies, boundary
+  ranges and file output.
+- `lib/src/network/request_auth.dart`: shared authentication and clock-skew retry.
+- `lib/src/voice/voice_api.dart`: voice-list requests and decoding.
+- `lib/src/synth/`: connection transport, synthesis lifecycle and protocol parsing.
 - `lib/src/utils/gec_v2.dart`: upstream-compatible authentication algorithm.
-
-Existing `EdgeTts`, `SynthRequest`, and callback usage remains supported. A
-caller can optionally supply `EdgeTts(httpClient: client)` to configure or test
-voice-list requests; the caller retains ownership of that client. The original
-`src/vocie/voice_api.dart` path remains as a compatibility export.
-
-Completion and cancellation deliver `onDone` at most once. Failures deliver
-`onError` once and unregister the stream. Transient failures are retried per
-text chunk, but a chunk is never replayed after audio has been delivered.
-`SynthRequest.copyWith` preserves retry settings unless explicitly overridden.
 
 ## Verification
 

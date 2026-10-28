@@ -15,6 +15,7 @@ final _logger = Logger('WebSocketClient');
 class SynthClient extends SynthConnection {
   final Duration connectTimeout;
   WebSocket? _socket;
+  HttpClient? _connectingClient;
 
   SynthClient({this.connectTimeout = const Duration(seconds: 10)});
 
@@ -25,16 +26,23 @@ class SynthClient extends SynthConnection {
       return;
     }
 
-    Future<WebSocket> open() {
+    Future<WebSocket> open() async {
       final url = RequestAuth.authenticate(
         Constants.wssUrl(),
         parameters: {'ConnectionId': uuidV4Str()},
       );
-      return connectWebSocket(
-        url,
-        headersWithMuid(Constants.wssHeaders),
-        connectTimeout,
-      );
+      final client = HttpClient()..connectionTimeout = connectTimeout;
+      _connectingClient = client;
+      try {
+        return await connectWebSocket(
+          url,
+          headersWithMuid(Constants.wssHeaders),
+          connectTimeout,
+          httpClient: client,
+        );
+      } finally {
+        if (identical(_connectingClient, client)) _connectingClient = null;
+      }
     }
 
     try {
@@ -62,6 +70,8 @@ class SynthClient extends SynthConnection {
   /// Closing an idle or already-closed connection is harmless.
   @override
   Future<void> disconnect() async {
+    _connectingClient?.close(force: true);
+    _connectingClient = null;
     final socket = _socket;
     if (socket == null) return;
     try {

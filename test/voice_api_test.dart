@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dart_edge_tts/dart_edge_tts.dart';
+import 'package:dart_edge_tts/exceptions.dart' show HttpException;
 import 'package:dart_edge_tts/src/utils/clock_skew_manager.dart';
 import 'package:dart_edge_tts/src/voice/voice_api.dart';
 import 'package:http/http.dart' as http;
@@ -60,37 +61,34 @@ void main() {
     expect(calls, 1);
   });
 
-  test(
-    'concurrent initialization and refresh share a single request',
-    () async {
-      var calls = 0;
-      var response = Completer<http.Response>();
-      final client = EdgeTts(
-        httpClient: MockClient((_) {
-          calls++;
-          return response.future;
-        }),
-      );
-      final first = client.init();
-      final second = client.getVoices(refresh: true);
-      response.complete(voiceResponse());
-      await first;
-      expect(await second, hasLength(1));
-      await client.getVoices();
-      expect(calls, 1);
-      response = Completer<http.Response>();
-      final refresh = client.getVoices(refresh: true);
-      final concurrent = client.getVoices();
-      response.complete(voiceResponse('zh-CN-YunxiNeural'));
-      expect((await refresh).single.shortName, 'zh-CN-YunxiNeural');
-      expect((await concurrent).single.shortName, 'zh-CN-YunxiNeural');
-      expect(calls, 2);
-      await client.dispose();
-    },
-  );
+  test('concurrent voice loading and refresh share a single request', () async {
+    var calls = 0;
+    var response = Completer<http.Response>();
+    final client = EdgeTts(
+      httpClient: MockClient((_) {
+        calls++;
+        return response.future;
+      }),
+    );
+    final first = client.listVoices();
+    final second = client.listVoices(refresh: true);
+    response.complete(voiceResponse());
+    await first;
+    expect(await second, hasLength(1));
+    await client.listVoices();
+    expect(calls, 1);
+    response = Completer<http.Response>();
+    final refresh = client.listVoices(refresh: true);
+    final concurrent = client.listVoices();
+    response.complete(voiceResponse('zh-CN-YunxiNeural'));
+    expect((await refresh).single.shortName, 'zh-CN-YunxiNeural');
+    expect((await concurrent).single.shortName, 'zh-CN-YunxiNeural');
+    expect(calls, 2);
+    await client.close();
+  });
 
   test(
-    'failed initialization can be retried and failed refresh preserves cache',
+    'failed voice loading can be retried and failed refresh preserves cache',
     () async {
       var calls = 0;
       final client = EdgeTts(
@@ -99,19 +97,19 @@ void main() {
           return calls == 2 ? voiceResponse() : http.Response('', 500);
         }),
       );
-      await expectLater(client.init(), throwsA(isA<HttpException>()));
-      await client.init();
+      await expectLater(client.listVoices(), throwsA(isA<HttpException>()));
+      await client.listVoices();
       expect(calls, 2);
       await expectLater(
-        client.getVoices(refresh: true),
+        client.listVoices(refresh: true),
         throwsA(isA<HttpException>()),
       );
       expect(
-        (await client.getVoices()).single.shortName,
+        (await client.listVoices()).single.shortName,
         'zh-CN-XiaoxiaoNeural',
       );
       expect(calls, 3);
-      await client.dispose();
+      await client.close();
     },
   );
 

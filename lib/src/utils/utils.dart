@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:dart_edge_tts/src/constants.dart';
-import 'package:dart_edge_tts/src/synth/synth_callback.dart';
 import 'package:dart_edge_tts/src/utils/chunk_split.dart';
 import 'package:dart_edge_tts/src/utils/xml_escape.dart';
 import 'package:uuid/uuid.dart';
@@ -75,16 +74,6 @@ String jsStyleDateString({DateTime? date}) {
   ];
 
   return '${days[now.weekday - 1]} ${months[now.month - 1]} ${now.day.toString().padLeft(2, '0')} ${now.year} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')} GMT+0000 (Coordinated Universal Time)';
-}
-
-TtsBoundaryType? ttsBoundaryTypeFromStr(String str) {
-  for (final type in TtsBoundaryType.values) {
-    if (type.name.toLowerCase() == str.toLowerCase()) {
-      return type;
-    }
-  }
-
-  return null;
 }
 
 String _muid(int len) {

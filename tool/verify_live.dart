@@ -9,31 +9,12 @@ import 'package:dart_edge_tts/dart_edge_tts.dart';
 
 const sampleText = '你好，这是语音合成验收测试。今天我们验证声音列表和音频数据是否正常。';
 
-class Capture implements SynthCallback {
-  final audio = BytesBuilder();
-  final metadata = <TtsMetaData>[];
-  final errors = <Object>[];
-  bool done = false;
-
-  @override
-  void onStart(String utteranceId) {}
-  @override
-  void onAudioData(List<int> buffer, String utteranceId) => audio.add(buffer);
-  @override
-  void onRageStart(TtsMetaData metaData, String utteranceId) =>
-      metadata.add(metaData);
-  @override
-  void onError(Object error, String utteranceId) => errors.add(error);
-  @override
-  void onDone(String utteranceId) => done = true;
-}
-
 Future<void> main(List<String> args) async {
   final directory = Directory(args.isEmpty ? 'build/acceptance' : args.first);
   await directory.create(recursive: true);
   final client = EdgeTts();
   try {
-    final voices = await client.getVoices().timeout(
+    final voices = await client.listVoices().timeout(
       const Duration(seconds: 30),
     );
     if (voices.isEmpty) throw StateError('Empty voice list');
@@ -43,25 +24,16 @@ Future<void> main(List<String> args) async {
     final voice = voices.firstWhere(
       (v) => v.shortName == 'zh-CN-XiaoxiaoNeural',
     );
-    final capture = Capture();
-    final stream = client.synthText(
-      request: SynthRequest(
-        utteranceId: 'acceptance',
-        text: sampleText,
-        voice: voice.name,
-      ),
-      callback: capture,
-    );
-    try {
-      await stream.synth().timeout(const Duration(seconds: 90));
-    } finally {
-      await stream.stop();
+    final result = await client
+        .synthesize(
+          TtsUtterance(id: 'acceptance', text: sampleText),
+          voice: voice,
+        )
+        .timeout(const Duration(seconds: 90));
+    if (result.utteranceId != 'acceptance') {
+      throw StateError('Lost utterance ID');
     }
-    if (capture.errors.isNotEmpty) {
-      throw StateError('Synthesis failed: ${capture.errors}');
-    }
-    final bytes = capture.audio.takeBytes();
-    if (!capture.done || bytes.isEmpty) throw StateError('No completed audio');
+    final bytes = result.bytes;
     final audioPath = '${directory.path}/dart.mp3';
     await File(audioPath).writeAsBytes(bytes);
     final probe = await Process.run('ffprobe', [
@@ -117,9 +89,11 @@ Future<void> main(List<String> args) async {
     if (peak < 100 || rms < 10) {
       throw StateError('Silent audio: peak=$peak rms=$rms');
     }
-    final spoken = capture.metadata.map((m) => m.text).join();
+    final spoken = result.boundaries
+        .map((m) => sampleText.substring(m.range.start, m.range.end))
+        .join();
     if (spoken != sampleText ||
-        capture.metadata.any((m) => m.durationUs <= 0)) {
+        result.boundaries.any((m) => m.duration <= Duration.zero)) {
       throw StateError('Speech metadata does not match input: $spoken');
     }
     final report = {
@@ -142,7 +116,6 @@ Future<void> main(List<String> args) async {
     await File('${directory.path}/report.json').writeAsString(json);
     print(json);
   } finally {
-    await client.stopAll();
-    await client.dispose();
+    await client.close();
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -86,5 +87,24 @@ void main() {
       throwsA(isA<WebSocketException>()),
     );
     await received;
+  });
+  test('closing the handshake client interrupts a pending request', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final received = Completer<void>();
+    server.listen((_) {
+      if (!received.isCompleted) received.complete();
+    });
+    final client = HttpClient();
+    final request = connectWebSocket(
+      Uri.parse('ws://127.0.0.1:${server.port}/test'),
+      {},
+      const Duration(seconds: 5),
+      httpClient: client,
+    );
+    final failed = expectLater(request, throwsA(isA<Exception>()));
+    await received.future;
+    client.close(force: true);
+    await failed;
+    await server.close(force: true);
   });
 }

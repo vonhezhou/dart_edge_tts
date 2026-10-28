@@ -8,26 +8,21 @@ import 'dart:io';
 import 'package:dart_edge_tts/exceptions.dart';
 import 'package:dart_edge_tts/src/models/voice.dart';
 import 'package:dart_edge_tts/src/synth/message_parser.dart';
-import 'package:dart_edge_tts/src/synth/synth_callback.dart';
-import 'package:dart_edge_tts/src/synth/synth_client.dart';
+import 'package:dart_edge_tts/src/synth/speech_boundary.dart';
+import 'package:dart_edge_tts/src/session/tts_models.dart';
 import 'package:dart_edge_tts/src/synth/synth_connection.dart';
-import 'package:dart_edge_tts/src/synth/synth_request.dart';
 import 'package:dart_edge_tts/src/utils/cancellable_delay_future.dart';
 import 'package:dart_edge_tts/src/utils/utils.dart';
 
-abstract class SynthStreamDelegate {
-  Future<Voice?> fetchDefaultVoice();
-  void onSynthClose(SynthStream request);
-}
-
-class SynthStream {
-  static const kDefaultVoiceNameUnsafe =
-      'Microsoft Server Speech Text to Speech Voice (zh-CN, XiaochenNeural)';
-
-  final int id;
-  final SynthStreamDelegate delegate;
-  final SynthRequest request;
-  final SynthCallback synthCallback;
+/// Runs one utterance, throws synthesis failures, and supports cancellation.
+/// This engine is internal; callers use EdgeTts and TtsSession.
+class SynthesisTask {
+  final TtsUtterance utterance;
+  final Voice voice;
+  final TtsOptions options;
+  final TtsClientOptions clientOptions;
+  final void Function(List<int>) onAudio;
+  final void Function(SpeechBoundary) onBoundary;
 
   final Queue<String> _texts;
   final SynthConnection _connection;
@@ -37,98 +32,93 @@ class SynthStream {
   StreamSubscription<dynamic>? _subscription;
   Completer<void>? _chunkCompletion;
   int _chunkAudioBytes = 0;
+  bool _paused = false;
   bool _running = false;
   bool _stopped = false;
   bool _finished = false;
 
-  SynthStream({
-    required this.id,
-    required this.delegate,
-    required this.request,
-    required this.synthCallback,
-    required String? proxy,
-    SynthConnection? connection,
-  }) : _connection = connection ?? SynthClient(),
-       _texts = Queue.of(splitText(request.text));
+  SynthesisTask({
+    required this.utterance,
+    required this.voice,
+    required this.options,
+    required this.clientOptions,
+    required this.onAudio,
+    required this.onBoundary,
+    required SynthConnection connection,
+  }) : _connection = connection,
+       _texts = Queue.of(splitText(utterance.text));
 
-  bool get pending => _texts.isNotEmpty;
-  int get currentTimelineOffsetUs => _messageParser.lastDurationOffsetUs;
+  /// Pauses transport delivery when a session consumer applies backpressure.
+  void pause() {
+    _paused = true;
+    _subscription?.pause();
+  }
 
-  void resetTimelineOffset() => _messageParser.resetOffsetCompensation();
+  void resume() {
+    _paused = false;
+    _subscription?.resume();
+  }
 
-  /// Cancel pending work and notify completion at most once.
+  /// Cancel pending work and release its transport.
   Future<void> stop() async {
     if (_stopped || _finished) return;
     _stopped = true;
     _texts.clear();
     _retryDelay.cancel();
     _completeChunk();
-    try {
-      await _disconnect();
-    } finally {
-      _finish();
-    }
+    await _disconnect();
   }
 
-  /// Synthesis errors are reported through [SynthCallback.onError].
-  Future<void> synth() async {
+  Future<void> run() async {
     if (_running || _stopped || _finished) return;
     _running = true;
     try {
-      synthCallback.onStart(request.utteranceId);
-      final voice = request.voice.isNotEmpty
-          ? request.voice
-          : (await delegate.fetchDefaultVoice())?.name ??
-                kDefaultVoiceNameUnsafe;
       while (!_stopped && _texts.isNotEmpty) {
-        await _synthesizeWithRetry(_texts.first, voice);
+        await _synthesizeWithRetry(_texts.first);
         if (!_stopped) _texts.removeFirst();
       }
-      if (!_stopped) _finish();
-    } catch (error) {
-      if (!_stopped) {
-        _finish(error: error);
-      }
+    } catch (_) {
+      if (!_stopped) rethrow;
     } finally {
+      _finished = true;
       _running = false;
+      _texts.clear();
       await _disconnect();
     }
   }
 
-  Future<void> _synthesizeWithRetry(String text, String voice) async {
+  Future<void> _synthesizeWithRetry(String text) async {
     var retries = 0;
     while (!_stopped) {
       try {
-        await _synthesizeChunk(text, voice);
+        await _synthesizeChunk(text);
         return;
       } catch (error) {
         await _disconnect();
         if (_stopped) return;
         // Never replay audio that has already been delivered to the caller.
         if (_chunkAudioBytes > 0 ||
-            retries >= request.maxRetries ||
-            request.retryDelay <= Duration.zero ||
+            retries >= clientOptions.maxRetries ||
+            clientOptions.retryDelay <= Duration.zero ||
             !_canRetry(error)) {
           rethrow;
         }
         retries++;
-        if (!await _retryDelay.wait(waitDuration: request.retryDelay)) return;
+        if (!await _retryDelay.wait(waitDuration: clientOptions.retryDelay)) {
+          return;
+        }
       }
     }
   }
 
-  Future<void> _synthesizeChunk(String text, String voice) async {
+  Future<void> _synthesizeChunk(String text) async {
     _chunkAudioBytes = 0;
     await _connect();
     if (_stopped) return;
     final completion = Completer<void>();
     _chunkCompletion = completion;
     try {
-      _connection.sendSynthRequest(
-        voiceName: voice,
-        synthReq: request,
-        text: text,
-      );
+      _connection.sendText(escapedText: text, voice: voice, options: options);
       await completion.future;
     } finally {
       _chunkCompletion = null;
@@ -153,7 +143,8 @@ class SynthStream {
         ),
       ),
     );
-    _connection.sendSpeechConfig(boundaryType: request.boundaryType);
+    if (_paused) _subscription!.pause();
+    _connection.sendSpeechConfig(options.boundaryType);
   }
 
   Future<void> _disconnect() async {
@@ -180,9 +171,9 @@ class SynthStream {
     if (_stopped || _finished) return;
     try {
       if (message is String) {
-        final (headers, metadata) = _messageParser.parseTextMessage(message);
-        if (metadata != null) {
-          synthCallback.onRageStart(metadata, request.utteranceId);
+        final (headers, metadata) = _messageParser.parseTextMessages(message);
+        for (final boundary in metadata) {
+          onBoundary(boundary);
         }
         if (headers['Path'] == 'turn.end') {
           _completeChunk(
@@ -198,7 +189,7 @@ class SynthStream {
         final (_, audio) = _messageParser.parseBinaryMessage(message);
         if (audio != null) {
           _chunkAudioBytes += audio.data.length;
-          synthCallback.onAudioData(audio.data, request.utteranceId);
+          onAudio(audio.data);
         }
       } else {
         throw const EdgeTTSException(
@@ -218,18 +209,6 @@ class SynthStream {
       completion.complete();
     } else {
       completion.completeError(error);
-    }
-  }
-
-  void _finish({Object? error}) {
-    if (_finished) return;
-    _finished = true;
-    _texts.clear();
-    delegate.onSynthClose(this);
-    if (error != null) {
-      synthCallback.onError(error, request.utteranceId);
-    } else {
-      synthCallback.onDone(request.utteranceId);
     }
   }
 }

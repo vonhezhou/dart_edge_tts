@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:dart_edge_tts/src/synth/message_parser.dart';
-import 'package:dart_edge_tts/src/synth/synth_request.dart';
+import 'package:dart_edge_tts/src/session/tts_models.dart';
 import 'package:dart_edge_tts/src/utils/ssml_utils.dart';
 import 'package:dart_edge_tts/src/utils/utils.dart';
 import 'package:test/test.dart';
@@ -38,7 +38,7 @@ void main() {
   });
 
   test('response headers may contain colons inside their values', () {
-    final (headers, _) = MessageParser().parseTextMessage(
+    final (headers, _) = MessageParser().parseTextMessages(
       'Path:turn.start\r\nX-Timestamp:Wed Oct 28 00:46:12 GMT\r\n\r\n{}',
     );
     expect(headers['X-Timestamp'], 'Wed Oct 28 00:46:12 GMT');

@@ -10,9 +10,10 @@ import 'package:dart_edge_tts/exceptions.dart' as tts;
 Future<WebSocket> connectWebSocket(
   Uri uri,
   Map<String, String> headers,
-  Duration timeout,
-) async {
-  final client = HttpClient()..connectionTimeout = timeout;
+  Duration timeout, {
+  HttpClient? httpClient,
+}) async {
+  final client = httpClient ?? (HttpClient()..connectionTimeout = timeout);
   Socket? socket;
   var upgraded = false;
   try {
