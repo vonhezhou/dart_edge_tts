@@ -14,10 +14,17 @@ final _logger = Logger('WebSocketClient');
 /// WebSocket通信处理类，负责建立和管理与TTS服务的连接
 class SynthClient extends SynthConnection {
   final Duration connectTimeout;
+  final Uri _endpoint;
   WebSocket? _socket;
   HttpClient? _connectingClient;
+  int? _lastCloseCode;
+  String? _lastCloseReason;
 
-  SynthClient({this.connectTimeout = const Duration(seconds: 10)});
+  /// Endpoint injection is internal and lets transport tests use loopback servers.
+  SynthClient({
+    this.connectTimeout = const Duration(seconds: 10),
+    Uri? endpoint,
+  }) : _endpoint = endpoint ?? Uri.parse(Constants.wssUrl());
 
   /// 建立WebSocket连接
   @override
@@ -28,7 +35,7 @@ class SynthClient extends SynthConnection {
 
     Future<WebSocket> open() async {
       final url = RequestAuth.authenticate(
-        Constants.wssUrl(),
+        _endpoint.toString(),
         parameters: {'ConnectionId': uuidV4Str()},
       );
       final client = HttpClient()..connectionTimeout = connectTimeout;
@@ -73,11 +80,17 @@ class SynthClient extends SynthConnection {
     _connectingClient?.close(force: true);
     _connectingClient = null;
     final socket = _socket;
+    // A cancelled inbound subscription can leave WebSocket.readyState open even
+    // after close() finishes. Drop our active reference before awaiting cleanup.
+    _socket = null;
     if (socket == null) return;
     try {
       await socket.close(WebSocketStatus.normalClosure);
     } catch (error) {
       _logger.warning('Error closing WebSocket: $error');
+    } finally {
+      _lastCloseCode = socket.closeCode;
+      _lastCloseReason = socket.closeReason;
     }
   }
 
@@ -108,9 +121,10 @@ class SynthClient extends SynthConnection {
 
   /// 获取关闭代码
   @override
-  int? get closeCode => _socket?.closeCode;
+  int? get closeCode => _socket != null ? _socket!.closeCode : _lastCloseCode;
 
   /// 获取关闭原因
   @override
-  String? get closeReason => _socket?.closeReason;
+  String? get closeReason =>
+      _socket != null ? _socket!.closeReason : _lastCloseReason;
 }

@@ -103,8 +103,11 @@ class MessageParser {
     String message,
   ) {
     try {
-      final messages = message.split("\r\n\r\n");
-      final headers = _parseHeaders(messages.first.trim());
+      final separator = message.indexOf('\r\n\r\n');
+      final headerText = separator < 0
+          ? message
+          : message.substring(0, separator);
+      final headers = _parseHeaders(headerText.trim());
       if (kLogLevel <= Level.FINEST) {
         _logger.fine('Headers parsed successfully: $headers');
       }
@@ -112,7 +115,15 @@ class MessageParser {
       final path = headers['Path'];
       if (path == "audio.metadata") {
         // Handle text messages (metadata)
-        final parsedMessage = _parseAudioMetaData(messages[1]);
+        if (separator < 0) {
+          throw const EdgeTTSException(
+            EdgeTtsErrorCode.unknownServerResponse,
+            'Metadata frame is missing its header/body separator.',
+          );
+        }
+        final parsedMessage = _parseAudioMetaData(
+          message.substring(separator + 4),
+        );
 
         // Update the last duration offset for use by the next SSML request.
         lastDurationOffsetUs =

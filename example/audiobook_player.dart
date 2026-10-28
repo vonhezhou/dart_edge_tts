@@ -11,6 +11,7 @@ class AudiobookPlayer {
   final Directory output;
   final bool noPlay;
   final String executable;
+  final Future<Process> Function(String, List<String>) _startProcess;
   final Queue<(String, File)> _ready = Queue();
   final Map<String, (File, RandomAccessFile)> _writing = {};
   final _done = Completer<void>();
@@ -26,7 +27,9 @@ class AudiobookPlayer {
     required this.output,
     this.noPlay = false,
     String? executable,
-  }) : executable = executable ?? (Platform.isMacOS ? 'afplay' : 'ffplay') {
+    Future<Process> Function(String, List<String>)? startProcess,
+  }) : executable = executable ?? (Platform.isMacOS ? 'afplay' : 'ffplay'),
+       _startProcess = startProcess ?? Process.start {
     output.createSync(recursive: true);
     unawaited(
       _done.future.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
@@ -78,7 +81,8 @@ class AudiobookPlayer {
           'Reset: ${event.policy.name}, retained synthesis: ${event.retainedUtteranceId}',
         );
         _kick();
-      } else if (_resetBarrier && _pendingResetPolicy == TtsInterruptionPolicy.immediate) {
+      } else if (_resetBarrier &&
+          _pendingResetPolicy == TtsInterruptionPolicy.immediate) {
         // Ignore old audio already buffered in the event stream until its flush marker.
         return;
       } else if (event is TtsUtteranceStarted) {
@@ -139,7 +143,7 @@ class AudiobookPlayer {
           final args = executable.split(Platform.pathSeparator).last == 'ffplay'
               ? ['-nodisp', '-autoexit', '-loglevel', 'error', file.path]
               : [file.path];
-          final process = await Process.start(executable, args);
+          final process = await _startProcess(executable, args);
           _process = process;
           final stderr = process.stderr
               .transform(const SystemEncoding().decoder)
@@ -158,6 +162,7 @@ class AudiobookPlayer {
     } catch (error, stack) {
       _fail(error, stack);
     } finally {
+      _playingId = null;
       _worker = false;
       _checkDone();
       _kick();
@@ -178,6 +183,7 @@ class AudiobookPlayer {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _playingId = null;
     _playGeneration++;
     _process?.kill();
     _ready.clear();
