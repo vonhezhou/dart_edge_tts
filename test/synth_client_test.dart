@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' hide HttpException;
 
+import 'package:dart_edge_tts/dart_edge_tts.dart';
 import 'package:dart_edge_tts/exceptions.dart';
+import 'package:dart_edge_tts/src/synth/idle_connection.dart';
+import 'package:dart_edge_tts/src/synth/synthesis_task.dart';
 import 'package:dart_edge_tts/src/synth/synth_client.dart';
 import 'package:dart_edge_tts/src/utils/clock_skew_manager.dart';
 import 'package:test/test.dart';
@@ -31,6 +35,53 @@ void main() {
     sockets.add(socket);
     return socket;
   }
+
+  test(
+    'two turns share one single-subscription socket and one config',
+    () async {
+      var configs = 0, turns = 0;
+      server.listen((request) async {
+        final socket = await upgrade(request);
+        socket.listen((message) {
+          if ((message as String).contains('Path:speech.config')) {
+            configs++;
+          } else if (message.contains('Path:ssml')) {
+            final header = ascii.encode(
+              'Path:audio\r\nContent-Type:audio/mpeg\r\n',
+            );
+            socket.add([0, header.length, ...header, ++turns]);
+            socket.add('Path:turn.end\r\n\r\n');
+          }
+        });
+      });
+      final idle = IdleConnection(const Duration(seconds: 5));
+      addTearDown(idle.close);
+      for (var i = 1; i <= 2; i++) {
+        final transport = idle.take(BoundaryType.sentence);
+        final bytes = <int>[];
+        await SynthesisTask(
+          utterance: TtsUtterance(id: '$i', text: 'hello'),
+          voice: Voice(
+            name: 'test',
+            shortName: 'test',
+            locale: 'en-US',
+            gender: 'Female',
+            status: 'GA',
+          ),
+          options: const TtsOptions(),
+          clientOptions: const TtsClientOptions(maxRetries: 0),
+          connection: transport?.$1 ?? create(),
+          subscription: transport?.$2,
+          idle: idle,
+          onAudio: bytes.addAll,
+          onBoundary: (_) {},
+        ).run();
+        expect(bytes, [i]);
+      }
+      expect(sockets, hasLength(1));
+      expect(configs, 1);
+    },
+  );
 
   test(
     'connect, send, disconnect and reconnect use actual WebSocket frames',

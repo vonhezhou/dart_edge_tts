@@ -44,17 +44,23 @@ class TtsOptions {
 }
 
 class TtsClientOptions {
+  /// Set to zero to close the WebSocket after each utterance.
+  final Duration connectionIdleTimeout;
   final Duration connectTimeout;
   final int maxRetries;
   final Duration retryDelay;
 
   const TtsClientOptions({
+    this.connectionIdleTimeout = const Duration(seconds: 5),
     this.connectTimeout = const Duration(seconds: 10),
     this.maxRetries = 3,
     this.retryDelay = const Duration(milliseconds: 100),
   });
 
   void validate() {
+    if (connectionIdleTimeout.isNegative) {
+      throw ArgumentError('connectionIdleTimeout must not be negative');
+    }
     if (connectTimeout <= Duration.zero) {
       throw ArgumentError('connectTimeout must be positive');
     }

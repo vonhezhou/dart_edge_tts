@@ -20,6 +20,25 @@ void main() {
   tearDown(() => client.close());
 
   test(
+    '1002 before audio discards speculative boundaries on reconnect',
+    () async {
+      fixture.respond = (c, utterance) {
+        boundary(c, utterance.text, offset: c.attempts == 1 ? 9000000 : 0);
+        if (c.attempts == 1) {
+          c.closeCode = 1002;
+          unawaited(c.controller!.close());
+        } else {
+          c.finish();
+        }
+      };
+      final audio = await client.synthesize(input('a'), voice: voice);
+      expect(fixture.connections.single.attempts, 2);
+      expect(audio.bytes, [1, 2, 3]);
+      expect(audio.boundaries.single.offset, Duration.zero);
+    },
+  );
+
+  test(
     'Voice objects are checked against loaded catalog and snapshots are immutable',
     () async {
       final voices = await client.listVoices();

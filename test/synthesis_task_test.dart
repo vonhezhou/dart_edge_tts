@@ -86,21 +86,92 @@ void main() {
     },
   );
 
-  test('partial audio is not replayed after transport failure', () async {
+  test('fresh 1002 before service acceptance is not replayed', () async {
+    connection.closeCode = 1002;
+    connection.onRequest = (c) => unawaited(c.controller!.close());
+    await expectLater(create().run(), throwsA(isA<WebsocketCloseException>()));
+    expect(connection.attempts, 1);
+  });
+
+  test('unexplained 1002 respects the chunk retry budget', () async {
+    connection.closeCode = 1002;
+    connection.closeReason = '';
     connection.onRequest = (c) {
-      final header = ascii.encode('Path:audio\r\nContent-Type:audio/mpeg\r\n');
-      c.controller!.add([
-        header.length >> 8,
-        header.length & 255,
-        ...header,
-        1,
-      ]);
+      c.controller!.add('Path:turn.start\r\n\r\n');
+      unawaited(c.controller!.close());
+    };
+    await expectLater(
+      create(retries: 2).run(),
+      throwsA(
+        isA<WebsocketCloseException>().having(
+          (error) => error.closeCode,
+          'code',
+          1002,
+        ),
+      ),
+    );
+    expect(connection.attempts, 3);
+  });
+
+  test('accepted turns back off to four times the initial delay', () async {
+    final delays = <Duration>[];
+    connection.closeCode = 1002;
+    connection.onRequest = (c) {
+      if (c.attempts == 5) {
+        c.finish();
+      } else {
+        c.controller!.add('Path:response\r\n\r\n');
+        unawaited(c.controller!.close());
+      }
+    };
+    await runZoned(
+      () => create(retries: 4).run(),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          delays.add(duration);
+          return parent.createTimer(zone, Duration.zero, callback);
+        },
+      ),
+    );
+    expect(delays.map((delay) => delay.inMilliseconds), [1, 2, 4, 4]);
+    expect(bytes, [1, 2, 3]);
+  });
+
+  test('1002 with a protocol reason is never retried', () async {
+    connection.closeCode = 1002;
+    connection.closeReason = 'bad frame';
+    connection.onRequest = (c) {
+      c.controller!.add('Path:turn.start\r\n\r\n');
       unawaited(c.controller!.close());
     };
     await expectLater(create().run(), throwsA(isA<WebsocketCloseException>()));
     expect(connection.attempts, 1);
-    expect(bytes, [1]);
   });
+
+  for (final code in [1006, 1002]) {
+    test('partial audio is not replayed after close $code', () async {
+      connection.closeCode = code;
+      connection.onRequest = (c) {
+        c.controller!.add('Path:response\r\n\r\n');
+        final header = ascii.encode(
+          'Path:audio\r\nContent-Type:audio/mpeg\r\n',
+        );
+        c.controller!.add([
+          header.length >> 8,
+          header.length & 255,
+          ...header,
+          1,
+        ]);
+        unawaited(c.controller!.close());
+      };
+      await expectLater(
+        create().run(),
+        throwsA(isA<WebsocketCloseException>()),
+      );
+      expect(connection.attempts, 1);
+      expect(bytes, [1]);
+    });
+  }
 
   test('stop during connection setup prevents sending', () async {
     final connecting = Completer<void>();

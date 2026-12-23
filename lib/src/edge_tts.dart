@@ -7,6 +7,7 @@ import 'package:dart_edge_tts/src/session/tts_file_writer.dart';
 import 'package:dart_edge_tts/src/models/voice.dart';
 import 'package:dart_edge_tts/src/synth/synthesis_task.dart';
 import 'package:dart_edge_tts/src/synth/synth_client.dart';
+import 'package:dart_edge_tts/src/synth/idle_connection.dart';
 import 'package:dart_edge_tts/src/synth/synth_connection.dart';
 import 'package:dart_edge_tts/src/voice/voice_api.dart';
 import 'package:dart_edge_tts/src/voice/voice_catalog.dart';
@@ -15,6 +16,7 @@ import 'package:http/http.dart' as http;
 
 class EdgeTts {
   final VoiceCatalog _voices;
+  late final _idle = IdleConnection(options.connectionIdleTimeout);
 
   final SynthConnection Function(TtsUtterance) _connectionFactory;
   final TtsClientOptions options;
@@ -67,15 +69,20 @@ class EdgeTts {
       maxPendingUtterances: maxPendingUtterances,
       interruptionStrategy: interruptionStrategy,
       onClose: _sessions.remove,
-      createTask: (utterance, onAudio, onBoundary) => SynthesisTask(
-        utterance: utterance,
-        voice: voice,
-        options: options,
-        clientOptions: this.options,
-        connection: _connectionFactory(utterance),
-        onAudio: onAudio,
-        onBoundary: onBoundary,
-      ),
+      createTask: (utterance, onAudio, onBoundary) {
+        final transport = _idle.take(options.boundaryType);
+        return SynthesisTask(
+          utterance: utterance,
+          voice: voice,
+          options: options,
+          clientOptions: this.options,
+          connection: transport?.$1 ?? _connectionFactory(utterance),
+          subscription: transport?.$2,
+          idle: _idle,
+          onAudio: onAudio,
+          onBoundary: onBoundary,
+        );
+      },
     );
     _sessions.add(session);
     return session;
@@ -151,7 +158,10 @@ class EdgeTts {
 
   Future<void> _closeClient() async {
     _closed = true;
-    await Future.wait(_sessions.toList().map((session) => session.cancel()));
+    await Future.wait([
+      _idle.close(),
+      for (final session in _sessions.toList()) session.cancel(),
+    ]);
   }
 
   void _ensureOpen() {

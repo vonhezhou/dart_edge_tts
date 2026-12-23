@@ -57,7 +57,14 @@ catalog refreshes. It does not accept an arbitrary voice-name string.
 
 `TtsOptions(rate: 1.2, volume: 0.8, pitch: 1.0)` configures an utterance or
 session. Values are validated: rate 0.5–2.0, volume 0–1.0, pitch 0.5–1.5.
-`TtsClientOptions` on `EdgeTts` configures connection timeout and retries.
+`TtsClientOptions` on `EdgeTts` configures connection timeouts and retries.
+Keep the same client for consecutive requests. After a successful `turn.end`,
+the client keeps at most one idle WebSocket for 5 seconds. Requests with the
+same boundary type can reuse it across sessions, including calls to `stream()`
+and `synthesize()`. Concurrent requests use separate connections. Each utterance
+starts a new subtitle timeline. Cancellation or failure discards the active
+connection. Set `connectionIdleTimeout: Duration.zero` to disable reuse.
+Call `await tts.close()` to release both active and idle connections.
 An optional `httpClient` configures voice-list requests and remains caller-owned.
 
 ### Continuous input and page changes
@@ -123,6 +130,18 @@ await session.done;
   `cancel()` discards queued work and stops the active synthesis. Cancelling the
   event subscription cancels the session. A paused subscription pauses transport
   delivery and prevents starting additional utterances.
+- Before the first audio bytes of each internal text chunk, a WebSocket
+  close with code 1002 and no reason can trigger a reconnect if the service
+  already sent a turn start, response or metadata, or if the socket was reused.
+  Dart can report a connection reset this way. The SDK shares the
+  `TtsClientOptions.maxRetries` budget (default 3) across retryable errors.
+  For retryable WebSocket closures after a service response, the delay grows
+  from `retryDelay` to twice and then four times that value (default 100, 200
+  and 400 ms). Set `maxRetries` to zero to disable synthesis retries.
+  A 1002 with a reason or a chunk that has already emitted audio is never
+  retried.
+  Boundaries received before audio are held until the first audio packet,
+  so failed attempts cannot duplicate subtitles.
 - Synthesis failures stop the session. Both the stream error and `done` carry
   `TtsSynthesisException` with the failing utterance ID. Handle either API (or
   both); the unused `done` error does not become an uncaught asynchronous error.

@@ -12,8 +12,10 @@ class ClientFixture {
   void Function(FakeConnection connection, TtsUtterance utterance)? respond;
   late final EdgeTts client;
 
-  ClientFixture() {
+  // 旧会话用例按建连记录 utterance，复用用例显式设置空闲期并按发送次数断言。
+  ClientFixture({Duration idleTimeout = Duration.zero}) {
     client = createEdgeTtsForTesting(
+      options: TtsClientOptions(connectionIdleTimeout: idleTimeout),
       httpClient: MockClient(
         (_) async => http.Response(
           jsonEncode([
